@@ -68,7 +68,7 @@ class Catalog(unittest.TestCase):
         path = self.github / "open" / str(number)
         path.touch() if is_open else path.unlink(missing_ok=True)
         for run in runs:
-            (self.github / "releases" / f"pr-{number}-0.2.{run}").touch()
+            (self.github / "releases" / f"v0.2.16-pr{number}.{run}").touch()
 
     def plugins(self):
         return json.loads(self.git("show", "catalog:catalog.json", cwd=self.remote))["plugins"]
@@ -99,10 +99,11 @@ class Catalog(unittest.TestCase):
             self.finish(self.publish(entry(name, 2)))
         self.pull(1, False, 2, 3)
         self.pull(12, True, 4, 5)
-        (self.github / "releases" / "v0.2.1").touch()
+        for tag in ("v0.2.1", "pr-1-0.2.14", "pr-12-0.2.15"):  # the last two are the first naming
+            (self.github / "releases" / tag).touch()
         self.finish(self.start("cleanup"))
         self.assertEqual(set(self.catalog()), {"crosslife", "crosslife-updates", "crosslife-pr-12"})
-        self.assertEqual(self.releases(), ["pr-12-0.2.4", "pr-12-0.2.5", "v0.2.1"])
+        self.assertEqual(self.releases(), ["pr-12-0.2.15", "v0.2.1", "v0.2.16-pr12.4", "v0.2.16-pr12.5"])
         self.finish(self.start("cleanup"))  # nothing left to do
 
     def test_many_jobs_at_once(self):

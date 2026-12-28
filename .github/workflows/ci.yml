@@ -13,14 +13,33 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  VERSION: 0.2.${{ github.run_number }}
-
 jobs:
   test:
     runs-on: ubuntu-26.04
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version counts commits
+      # On main: 0.2.N, one higher for each merge or push, whatever happens in pull requests.
+      # In pull request 5: named 0.2.N-pr5.<run>, after the version it would become. The reader
+      # accepts only three plain numbers and would never offer an update for that, so the
+      # version it compares is 0.<pull request>.<run>.
+      - name: Choose the version
+        id: version
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          name="0.2.$(($(git rev-list --count --first-parent HEAD) + 7))"
+          version="$name"
+          if [ -n "$NUMBER" ]; then
+            name="$name-pr$NUMBER.$GITHUB_RUN_NUMBER"
+            version="0.$NUMBER.$GITHUB_RUN_NUMBER"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Install the C toolchains
         run: |
           sudo apt-get update -q
@@ -28,6 +47,8 @@ jobs:
       - run: make deps
       - run: make test
       - name: Stamp the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           jq --arg v "$VERSION" '.version = $v' manifest.json > build/crosslife/manifest.json
       - uses: actions/upload-artifact@v7
@@ -63,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.test.outputs.version }}
         run: |
           gh release create "v$VERSION" crosslife.zip crosslife/app.bin crosslife/manifest.json \
             --prerelease --target "$GITHUB_SHA" --title "Crosslife $VERSION" \
@@ -75,10 +97,12 @@ jobs:
   # files come from the tagged source; raise the version in its manifest when they change.
   # Jobs of different runs may do this at once: see tools/catalog.py.
   catalog:
-    needs: prerelease
+    needs: [test, prerelease]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -117,7 +141,8 @@ jobs:
       NUMBER: ${{ github.event.pull_request.number }}
       TITLE: ${{ github.event.pull_request.title }}
       COMMIT: ${{ github.event.pull_request.head.sha }}
-      TAG: pr-${{ github.event.pull_request.number }}-0.2.${{ github.run_number }}
+      NAME: ${{ needs.test.outputs.name }}
+      TAG: v${{ needs.test.outputs.name }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -126,9 +151,9 @@ jobs:
           path: build/pr
       - name: Name it after the pull request
         run: |
-          jq --arg number "$NUMBER" --arg title "$TITLE" --arg commit "${COMMIT:0:7}" \
+          jq --arg number "$NUMBER" --arg title "$TITLE" --arg commit "${COMMIT:0:7}" --arg name "$NAME" \
             '.title = "Crosslife PR #\($number)"
-            | .description = "Test build: \($title[0:80]) (\($commit)). BOOX Picco only."' \
+            | .description = "Test build \($name): \($title[0:80]) (\($commit)). BOOX Picco only."' \
             build/pr/manifest.json > build/manifest.json
           mv build/manifest.json build/pr/manifest.json
       # Each build has its own release, so its files never change under a catalog that lists
@@ -137,7 +162,7 @@ jobs:
         run: |
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" != false ]; then
             gh release create "$TAG" build/pr/app.bin build/pr/manifest.json --prerelease \
-              --title "Crosslife PR #$NUMBER, $VERSION" \
+              --title "Crosslife $NAME" \
               --notes "Test build of #$NUMBER, commit $COMMIT. The tag does not point at that commit."
           fi
       - name: List it in the catalog
