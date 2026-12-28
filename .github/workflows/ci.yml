@@ -95,6 +95,8 @@ jobs:
   # It cannot be a release file too: the reader does not follow redirects for a catalog.
   # It also lists updates/, a plugin that opens this catalog on the reader itself. Those
   # files come from the tagged source; raise the version in its manifest when they change.
+  # It reads the catalog through GitHub's API, because raw.githubusercontent.com can serve an
+  # old copy for five minutes. Plugin Hub's web page cannot send the header that needs.
   # Jobs of different runs may do this at once: see tools/catalog.py.
   catalog:
     needs: [test, prerelease]
