@@ -5,18 +5,29 @@
 #define MAX_PLAYERS 4
 #define MIN_LIFE (-99)
 #define MAX_LIFE 999
+#define MAX_DAMAGE 999
+#define CENTER 36 // half the size of the high roll button in the middle of the screen
+#define MARKS_H 72 // height of the row with the - and + marks, and the delta between them
 #define ROWS 5 // setup rows: Resume, 2, 3 and 4 Players, Starting Life
 
 typedef struct {
   int x, y, w, h, flipped;
 } panel_t;
 
+enum { SHOW_LIFE, SHOW_DAMAGE, SHOW_ROLLS };
+
 static int life[MAX_PLAYERS], players;
+static int delta[MAX_PLAYERS];               // life change since the player last dismissed it
+static int damage[MAX_PLAYERS][MAX_PLAYERS]; // commander damage: [from][to]
+static int rolls[MAX_PLAYERS];
+static int showing, attacker; // attacker: whose commander damage SHOW_DAMAGE edits
 static int start_life = 40;
 static int unsaved;
 static int screen_w, screen_h;
 
-// ---- Saved game: {"start":40,"life":[40,37]} ----
+static int clamp(int n, int low, int high) { return n < low ? low : n > high ? high : n; }
+
+// ---- Saved game: {"start":40,"life":[40,37],"delta":[0,-3],"damage":[[0,3],[0,0]]} ----
 
 static char *put_str(char *p, const char *s) {
   while (*s) *p++ = *s++;
@@ -33,14 +44,23 @@ static char *put_num(char *p, int n) {
   return p;
 }
 
-static void save(void) {
-  char path[128], buf[64], *p = buf;
-  p = put_num(put_str(p, "{\"start\":"), start_life);
-  p = put_str(p, ",\"life\":[");
+static char *put_list(char *p, const int *values) {
+  *p++ = '[';
   for (int i = 0; i < players; i++) {
     if (i) *p++ = ',';
-    p = put_num(p, life[i]);
+    p = put_num(p, values[i]);
   }
+  *p++ = ']';
+  return p;
+}
+
+static void save(void) {
+  char path[128], buf[256], *p = buf;
+  p = put_num(put_str(p, "{\"start\":"), start_life);
+  p = put_list(put_str(p, ",\"life\":"), life);
+  p = put_list(put_str(p, ",\"delta\":"), delta);
+  p = put_str(p, ",\"damage\":[");
+  for (int i = 0; i < players; i++) p = put_list(i ? put_str(p, ",") : p, damage[i]);
   p = put_str(p, "]}\n");
   int n = dsn_config_path("life.json", path, sizeof path);
   unsaved = n < 0 || dsn_fs_write(path, n, buf, (int)(p - buf)) < 0;
@@ -72,29 +92,66 @@ static const char *read_num(const char *p, int *out) {
   return digits ? p : 0;
 }
 
-// Reads the saved game. A missing or damaged file leaves no game (players 0).
-static void load(int with_start) {
-  char path[128], buf[129];
-  int saved_start = 0, count = 0, values[MAX_PLAYERS];
-  players = 0;
-  int n = dsn_config_path("life.json", path, sizeof path);
-  if (n < 0 || (n = dsn_fs_read(path, n, buf, sizeof buf - 1)) < 0) return;
-  buf[n] = 0;
-
-  const char *p = read_num(expect(expect(expect(buf, "{"), "\"start\""), ":"), &saved_start);
-  p = expect(expect(expect(expect(p, ","), "\"life\""), ":"), "[");
-  while (p && count < MAX_PLAYERS) {
-    p = read_num(p, &values[count]);
-    if (!p || values[count] < MIN_LIFE) return;
-    count++;
+// Reads "[1,2]" into values, at most MAX_PLAYERS of them, each at least `low`.
+static const char *read_list(const char *p, int *values, int *count, int low) {
+  p = expect(p, "[");
+  for (*count = 0; p && *count < MAX_PLAYERS;) {
+    p = read_num(p, &values[*count]);
+    if (!p || values[*count] < low) return 0;
+    ++*count;
     const char *next = expect(p, ",");
     if (!next) break;
     p = next;
   }
-  p = expect(expect(p, "]"), "}");
-  if (!p || *p || count < 2 || (saved_start != 20 && saved_start != 40)) return;
+  return expect(p, "]");
+}
 
-  for (int i = 0; i < count; i++) life[i] = values[i];
+static const char *read_key(const char *p, const char *key) { return expect(expect(expect(p, ","), key), ":"); }
+
+static void clear_game(void) {
+  players = 0;
+  for (int i = 0; i < MAX_PLAYERS; i++) {
+    life[i] = delta[i] = 0;
+    for (int j = 0; j < MAX_PLAYERS; j++) damage[i][j] = 0;
+  }
+}
+
+// Reads the rest of the file after "start" into the game: the number of
+// players, or 0 when it is damaged. Files from before deltas and commander
+// damage end after "life".
+static int read_game(const char *p) {
+  int count, n;
+  p = read_list(read_key(p, "\"life\""), life, &count, MIN_LIFE);
+  if (!p || count < 2) return 0;
+  const char *more = read_key(p, "\"delta\"");
+  if (more) {
+    p = read_list(more, delta, &n, -999);
+    if (!p || n != count) return 0;
+    p = expect(read_key(p, "\"damage\""), "[");
+    for (int i = 0; i < count; i++) {
+      p = read_list(i ? expect(p, ",") : p, damage[i], &n, 0);
+      if (!p || n != count) return 0;
+    }
+    p = expect(p, "]");
+  }
+  p = expect(p, "}");
+  return p && !*p ? count : 0;
+}
+
+// Reads the saved game. A missing or damaged file leaves no game (players 0).
+static void load(int with_start) {
+  char path[128], buf[257];
+  int saved_start = 0;
+  clear_game();
+  int n = dsn_config_path("life.json", path, sizeof path);
+  if (n < 0 || (n = dsn_fs_read(path, n, buf, sizeof buf - 1)) < 0) return;
+  buf[n] = 0;
+  const char *p = read_num(expect(expect(expect(buf, "{"), "\"start\""), ":"), &saved_start);
+  int count = p && (saved_start == 20 || saved_start == 40) ? read_game(p) : 0;
+  if (!count) {
+    clear_game();
+    return;
+  }
   players = count;
   if (with_start) start_life = saved_start;
 }
@@ -148,6 +205,7 @@ static int setup(void) {
       continue;
     }
     if (row > 0) {
+      clear_game();
       players = row + 1;
       for (int i = 0; i < players; i++) life[i] = start_life;
     }
@@ -192,67 +250,209 @@ static void draw_char(const panel_t *p, char c, int x, int y, int w, int h) {
 }
 
 static void draw_centered(const panel_t *p, const char *s, int len, int cx, int cy, int w, int h) {
-  int gap = w / 4, x = cx - (len * (w + gap) - gap) / 2;
-  for (int i = 0; i < len; i++) draw_char(p, s[i], x + i * (w + gap), cy - h / 2, w, h);
+  int gap = w / 4, thin = w / 5, total = -gap; // a 1 is only as wide as its stroke
+  for (int i = 0; i < len; i++) total += (s[i] == '1' ? thin : w) + gap;
+  for (int i = 0, x = cx - total / 2; i < len; i++) {
+    int width = s[i] == '1' ? thin : w;
+    draw_char(p, s[i], x + width - w, cy - h / 2, w, h);
+    x += width + gap;
+  }
+}
+
+// A line in the panel as its own player sees it.
+static void line(const panel_t *p, int x0, int y0, int x1, int y1, int width) {
+  if (p->flipped) x0 = p->w - 1 - x0, y0 = p->h - 1 - y0, x1 = p->w - 1 - x1, y1 = p->h - 1 - y1;
+  // The firmware thickens lines downwards only, which leaves a vertical one 1 px wide.
+  if (x0 == x1) dsn_fill(p->x + x0 - width / 2, p->y + (y0 < y1 ? y0 : y1), width, (y0 < y1 ? y1 - y0 : y0 - y1) + 1, DSN_BLACK);
+  else dsn_line(p->x + x0, p->y + y0, p->x + x1, p->y + y1, width, DSN_BLACK);
+}
+
+static void triangle(const panel_t *p, int ax, int ay, int bx, int by, int cx, int cy) {
+  if (p->flipped) {
+    ax = p->w - 1 - ax, bx = p->w - 1 - bx, cx = p->w - 1 - cx;
+    ay = p->h - 1 - ay, by = p->h - 1 - by, cy = p->h - 1 - cy;
+  }
+  dsn_triangle(p->x + ax, p->y + ay, p->x + bx, p->y + by, p->x + cx, p->y + cy, DSN_BLACK);
+}
+
+// A d20 seen from the front: a hexagon, with its near face when `face` is set.
+static void draw_d20(const panel_t *p, int cx, int cy, int r, int width, int face) {
+  int side = r * 7 / 8, half = r / 2; // 7/8 is close to sin 60
+  const int hex[6][2] = {{0, -r}, {side, -half}, {side, half}, {0, r}, {-side, half}, {-side, -half}};
+  for (int i = 0; i < 6; i++) {
+    const int *a = hex[i], *b = hex[(i + 1) % 6];
+    line(p, cx + a[0], cy + a[1], cx + b[0], cy + b[1], width);
+  }
+  if (!face) return;
+  int near = r * 5 / 9, base = r / 3;
+  const int tri[3][2] = {{0, -near}, {near, base}, {-near, base}};
+  for (int i = 0; i < 3; i++) {
+    const int *a = tri[i], *b = tri[(i + 1) % 3], *corner = hex[i * 2];
+    line(p, cx + a[0], cy + a[1], cx + b[0], cy + b[1], width);
+    line(p, cx + a[0], cy + a[1], cx + corner[0], cy + corner[1], width);
+  }
+}
+
+// The sign for commander damage.
+static void draw_crown(const panel_t *p, int cx, int cy, int w) {
+  int h = w / 2, x = cx - w / 2, y = cy - w * 5 / 16;
+  triangle(p, x, y, x, y + h, x + w * 9 / 20, y + h);
+  triangle(p, x + w / 2, y, x + w / 5, y + h, x + w * 4 / 5, y + h);
+  triangle(p, x + w - 1, y, x + w - 1, y + h, x + w * 11 / 20, y + h);
+  fill(p, x, y + h, w, w / 8);
+}
+
+static int main_height(const panel_t *p) { return p->h - strip_height(p); }
+
+// The box with the delta, in the player's own coordinates: between the - and + marks.
+typedef struct {
+  int x, y, w, h;
+} box_t;
+static box_t delta_box(const panel_t *p) {
+  box_t b = {p->w / 2 - 44, main_height(p) - MARKS_H + 8, 88, MARKS_H - 16};
+  return b;
+}
+
+static void draw_number(const panel_t *p, int n, int cy, int w) {
+  char buf[8];
+  int len = (int)(put_num(buf, n) - buf);
+  draw_centered(p, buf, len, p->w / 2, cy, w, 2 * w);
+}
+
+static void draw_delta(const panel_t *p, int n) {
+  char buf[8], *end = buf;
+  box_t b = delta_box(p);
+  int x = p->flipped ? p->w - b.x - b.w : b.x, y = p->flipped ? p->h - b.y - b.h : b.y;
+  dsn_stroke(p->x + x, p->y + y, b.w, b.h, DSN_BLACK, 2, 10, DSN_CORNERS_ALL);
+  if (n > 0) *end++ = '+';
+  end = put_num(end, n);
+  draw_centered(p, buf, (int)(end - buf), p->w / 2, b.y + b.h / 2, 14, 28);
 }
 
 static void draw_panel(int i) {
   panel_t p = panel(i);
   int strip = strip_height(&p), main_h = p.h - strip;
-  char buf[8];
-  int len = (int)(put_num(buf, life[i]) - buf);
-  // Three characters and their gaps fit the width, above the - and + marks.
-  int marks_y = main_h - 36, w = (p.w - 32) * 2 / 7, tallest = (marks_y - 12) * 3 / 4;
+  if (p.x) dsn_fill(p.x - 2, p.y, 4, p.h, DSN_BLACK);
+  if (showing == SHOW_ROLLS) {
+    draw_d20(&p, p.w / 2, p.h / 2, 100, 4, 0);
+    draw_number(&p, rolls[i], p.h / 2, 40);
+    return;
+  }
+  if (showing == SHOW_DAMAGE && i == attacker) {
+    // The attacker's own panel is the way out: a crown over a cross.
+    draw_crown(&p, p.w / 2, p.h / 3, 128);
+    int cy = p.h * 3 / 4, r = 20;
+    line(&p, p.w / 2 - r, cy - r, p.w / 2 + r, cy + r, 6);
+    line(&p, p.w / 2 - r, cy + r, p.w / 2 + r, cy - r, 6);
+    return;
+  }
+
+  // The number stays clear of the button in the middle of the screen and the row of marks.
+  int marks_y = main_h - MARKS_H / 2, top = CENTER + 4, bottom = main_h - MARKS_H;
+  int w = (p.w - 32) * 2 / 7, tallest = (bottom - top) * 15 / 16;
   if (2 * w > tallest) w = tallest / 2;
-  draw_centered(&p, buf, len, p.w / 2, (marks_y - 12) / 2, w, 2 * w);
-  draw_centered(&p, "-", 1, p.w / 4, marks_y, 32, 64);
-  draw_centered(&p, "+", 1, p.w * 3 / 4, marks_y, 32, 64);
+  draw_number(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], (top + bottom) / 2, w);
+  draw_centered(&p, "-", 1, p.w / 4 - 8, marks_y, 32, 64);
+  draw_centered(&p, "+", 1, p.w * 3 / 4 + 8, marks_y, 32, 64);
+  if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, marks_y, 48);
+  else if (delta[i]) draw_delta(&p, delta[i]);
   fill(&p, 0, main_h, p.w, 2);
   fill(&p, p.w / 2 - 1, main_h, 2, strip);
   draw_centered(&p, "-10", 3, p.w / 4, main_h + strip / 2, 20, 40);
   draw_centered(&p, "+10", 3, p.w * 3 / 4, main_h + strip / 2, 20, 40);
-  if (p.x) dsn_fill(p.x - 2, p.y, 4, p.h, DSN_BLACK);
 }
 
 static void draw_game(void) {
   dsn_clear();
   for (int i = 0; i < players; i++) draw_panel(i);
-  dsn_fill(0, screen_h / 2 - 2, screen_w, 4, DSN_BLACK);
+  int cx = screen_w / 2, cy = screen_h / 2;
+  dsn_fill(0, cy - 2, screen_w, 4, DSN_BLACK);
+  if (showing == SHOW_LIFE) {
+    const panel_t screen = {0, 0, screen_w, screen_h, 0};
+    dsn_fill(cx - CENTER, cy - CENTER, 2 * CENTER, 2 * CENTER, DSN_WHITE);
+    draw_d20(&screen, cx, cy, CENTER - 2, 2, 1);
+  }
   if (unsaved) {
-    int lh = dsn_line_height(DSN_FONT_BODY), y = (screen_h - lh) / 2;
-    dsn_fill(screen_w / 4, y, screen_w / 2, lh, DSN_WHITE);
-    dsn_text_box(screen_w / 4, y, screen_w / 2, lh, "Not saved to SD", 15, DSN_FONT_BODY, DSN_ALIGN_CENTER, 1, 0);
+    int lh = dsn_line_height(DSN_FONT_BODY), w = cx - CENTER - 8;
+    dsn_fill(0, cy - lh / 2, w, lh, DSN_WHITE);
+    dsn_text_box(0, cy - lh / 2, w, lh, "Not saved", 9, DSN_FONT_BODY, DSN_ALIGN_CENTER, 1, 0);
   }
   dsn_refresh();
 }
 
-// Applies a tap; 0 when it changes nothing.
-static int tap(int x, int y) {
+static int change_life(int i, int step) {
+  int next = clamp(life[i] + step, MIN_LIFE, MAX_LIFE), change = next - life[i];
+  life[i] = next;
+  delta[i] = clamp(delta[i] + change, -999, 999);
+  return change != 0;
+}
+
+// Commander damage is also lost life, so both move together or not at all.
+static int change_damage(int to, int step) {
+  int *total = &damage[attacker][to];
+  int change = clamp(*total + step, 0, MAX_DAMAGE) - *total;
+  change = life[to] - clamp(life[to] - change, MIN_LIFE, MAX_LIFE);
+  *total += change;
+  return change_life(to, -change);
+}
+
+enum { IGNORED, REDRAW, REDRAW_AND_SAVE };
+
+static int press(int x, int y, int is_long) {
+  if (showing == SHOW_ROLLS) {
+    showing = SHOW_LIFE;
+    return REDRAW;
+  }
+  int dx = x - screen_w / 2, dy = y - screen_h / 2;
+  if (showing == SHOW_LIFE && dx >= -CENTER && dx < CENTER && dy >= -CENTER && dy < CENTER) {
+    for (int i = 0; i < players; i++) rolls[i] = (int)(dsn_random() % 20) + 1;
+    showing = SHOW_ROLLS;
+    return REDRAW;
+  }
   for (int i = 0; i < players; i++) {
     panel_t p = panel(i);
     int px = x - p.x, py = y - p.y;
     if (px < 0 || py < 0 || px >= p.w || py >= p.h) continue;
     if (p.flipped) px = p.w - 1 - px, py = p.h - 1 - py;
-    int step = py >= p.h - strip_height(&p) ? 10 : 1;
-    int next = life[i] + (px < p.w / 2 ? -step : step);
-    if (next < MIN_LIFE) next = MIN_LIFE;
-    if (next > MAX_LIFE) next = MAX_LIFE;
-    if (next == life[i]) return 0;
-    life[i] = next;
-    return 1;
+    int step = py >= main_height(&p) ? 10 : 1;
+    if (px < p.w / 2) step = -step;
+
+    if (showing == SHOW_DAMAGE) {
+      if (i != attacker) return change_damage(i, step) ? REDRAW_AND_SAVE : IGNORED;
+      showing = SHOW_LIFE;
+      return REDRAW;
+    }
+    box_t b = delta_box(&p);
+    if (delta[i] && px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) {
+      delta[i] = 0;
+      return REDRAW_AND_SAVE;
+    }
+    // Only on the number: a slow tap on a mark or a button still counts as a tap.
+    if (is_long && py < main_height(&p) - MARKS_H) {
+      attacker = i;
+      showing = SHOW_DAMAGE;
+      return REDRAW;
+    }
+    return change_life(i, step) ? REDRAW_AND_SAVE : IGNORED;
   }
-  return 0;
+  return IGNORED;
 }
 
 static void play(void) {
+  showing = SHOW_LIFE;
   draw_game();
   for (;;) {
-    int e = dsn_wait_event(), type = DSN_EV_TYPE(e);
-    if (type == DSN_EV_BACK) return;
-    // A slow tap arrives as a long press; it counts once, like any other.
-    if (type != DSN_EV_TAP && type != DSN_EV_LONG_PRESS) continue;
-    if (!tap(DSN_EV_X(e), DSN_EV_Y(e))) continue;
+    int e = dsn_wait_event(), type = DSN_EV_TYPE(e), result = IGNORED;
+    if (type == DSN_EV_BACK) {
+      if (showing == SHOW_LIFE) return;
+      showing = SHOW_LIFE;
+      result = REDRAW;
+    } else if (type == DSN_EV_TAP || type == DSN_EV_LONG_PRESS) {
+      result = press(DSN_EV_X(e), DSN_EV_Y(e), type == DSN_EV_LONG_PRESS);
+    }
+    if (result == IGNORED) continue;
     draw_game();
+    if (result != REDRAW_AND_SAVE) continue;
     // Saved on every change: an app is not told about sleep and has no timer.
     int was_unsaved = unsaved;
     save();

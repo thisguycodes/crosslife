@@ -22,8 +22,9 @@ class Life(unittest.TestCase):
         self.file = self.root / "app" / "life.json"
         self.rows = self.setup_rows()
 
-    def run_app(self, keys, picture=None, fs=True):
-        env = {**os.environ, "DESSEN_BOARD": "touch", "DESSEN_SCREEN": f"{W}x{H}", "DESSEN_TRACE": "detail"}
+    def run_app(self, keys, picture=None, fs=True, seed=1):
+        env = {**os.environ, "DESSEN_BOARD": "touch", "DESSEN_SCREEN": f"{W}x{H}", "DESSEN_TRACE": "detail",
+               "DESSEN_SEED": str(seed)}
         env["DESSEN_SNAPSHOT"] = str(picture or self.root / "last.png")
         if fs:
             env["DESSEN_FS_ROOT"] = str(self.root)
@@ -60,10 +61,34 @@ class Life(unittest.TestCase):
         col = player if flipped else player - top
         w, h = W // across, H // 2
         x = w // 4 if step < 0 else 3 * w // 4
-        y = h - 20 if abs(step) == 10 else 60
+        return Life.at(players, player, x, h - 20 if abs(step) == 10 else 60)
+
+    @staticmethod
+    def at(players, player, x, y, key="t"):
+        """A tap (or, with T, a long press) at a player's own coordinates; x None is the middle."""
+        top = players // 2
+        flipped = player < top
+        across = top if flipped else players - top
+        col = player if flipped else player - top
+        w, h = W // across, H // 2
+        x = w // 2 if x is None else x
         if flipped:
             x, y = w - 1 - x, h - 1 - y
-        return f"t{col * w + x},{y if flipped else h + y};"
+        return f"{key}{col * w + x},{y if flipped else h + y};"
+
+    def hold(self, players, player):
+        return self.at(players, player, 60, 120, "T")
+
+    def tap_delta(self, players, player):
+        return self.at(players, player, None, 264)
+
+    CENTER = f"t{W // 2},{H // 2};"
+
+    @staticmethod
+    def game(life, delta=None, damage=None, start=40):
+        n = len(life)
+        return {"start": start, "life": life, "delta": delta or [x - start for x in life],
+                "damage": damage or [[0] * n for _ in range(n)]}
 
     def test_every_control_of_every_panel(self):
         for players in (2, 3, 4):
@@ -74,20 +99,99 @@ class Life(unittest.TestCase):
                         self.run_app(self.pick(players) + self.spot(players, player, step))
                         expected = [40] * players
                         expected[player] += step
-                        self.assertEqual(self.saved(), {"start": 40, "life": expected})
+                        self.assertEqual(self.saved(), self.game(expected))
 
     def test_whole_screen_responds(self):
-        # A 4-player tap anywhere changes exactly one total by 1 or 10.
+        # A 4-player tap anywhere but the middle changes exactly one total by 1 or 10.
         for x in (0, 119, 120, 239, 240, 359, 360, 479):
             for y in (0, 99, 100, 399, 400, 699, 700, 799):
+                if x in (239, 240) and y in (399, 400):
+                    continue
                 self.file.unlink(missing_ok=True)
                 self.run_app(self.pick(4) + f"t{x},{y};")
                 changes = [abs(n - 40) for n in self.saved()["life"] if n != 40]
                 self.assertIn(changes, ([1], [10]), (x, y))
 
-    def test_long_press_counts_once(self):
-        self.run_app(self.pick(2) + self.spot(2, 1, 1).replace("t", "T"))
-        self.assertEqual(self.saved()["life"], [40, 41])
+    def test_slow_taps_on_controls_count_once(self):
+        # The -10 / +10 strip and the - and + marks; only the number opens commander damage.
+        self.run_app(self.pick(2) + self.at(2, 1, 400, 380, "T") + self.at(2, 1, 400, 264, "T"))
+        self.assertEqual(self.saved()["life"], [40, 51])
+
+    def test_delta_adds_up_and_is_dismissed(self):
+        taps = self.pick(4) + self.spot(4, 0, -10) + self.spot(4, 0, 1) * 2 + self.spot(4, 3, 1)
+        self.run_app(taps)
+        self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [-8, 0, 0, 1]))
+        self.run_app(taps + self.tap_delta(4, 0))
+        self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [0, 0, 0, 1]))
+        # With no delta showing, its place is part of the - and + halves again.
+        self.run_app(taps + self.tap_delta(4, 0) + self.at(4, 0, 110, 264))
+        self.assertEqual(self.saved(), self.game([31, 40, 40, 41], [-1, 0, 0, 1]))
+
+    def test_delta_dismisses_on_every_panel(self):
+        for players in (2, 3, 4):
+            for player in range(players):
+                with self.subTest(players=players, player=player):
+                    self.file.unlink(missing_ok=True)
+                    self.run_app(self.pick(players) + self.spot(players, player, 1) + self.tap_delta(players, player))
+                    self.assertEqual(self.saved()["delta"], [0] * players)
+                    self.assertEqual(self.saved()["life"][player], 41)
+
+    def test_commander_damage(self):
+        for players in (2, 3, 4):
+            for attacker in range(players):
+                with self.subTest(players=players, attacker=attacker):
+                    self.file.unlink(missing_ok=True)
+                    keys = self.pick(players) + self.hold(players, attacker)
+                    life, damage = [40] * players, [[0] * players for _ in range(players)]
+                    for other in range(players):
+                        if other == attacker:
+                            continue
+                        keys += self.spot(players, other, 10) + self.spot(players, other, 1) * (other + 1)
+                        damage[attacker][other] = 11 + other
+                        life[other] -= 11 + other
+                    # Tapping the attacker's panel goes back; then taps change life again.
+                    keys += self.spot(players, attacker, 10) + self.spot(players, attacker, 1)
+                    life[attacker] += 1
+                    self.run_app(keys)
+                    self.assertEqual(self.saved(), self.game(life, damage=damage))
+
+    def test_commander_damage_is_corrected_and_never_negative(self):
+        self.run_app(self.pick(2) + self.hold(2, 0) + self.spot(2, 1, 1) * 3 + self.spot(2, 1, -1) + self.spot(2, 1, -10))
+        self.assertEqual(self.saved(), self.game([40, 40]))
+
+    def test_commander_damage_stops_with_life(self):
+        self.run_app(self.pick(2) + self.hold(2, 0) + self.spot(2, 1, 10) * 20)
+        self.assertEqual(self.saved(), self.game([40, -99], damage=[[0, 139], [0, 0]]))
+
+    def test_commander_damage_survives_resume_but_not_a_new_game(self):
+        self.run_app(self.pick(2) + self.hold(2, 0) + self.spot(2, 1, 10))
+        self.run_app(self.pick("resume") + self.hold(2, 0) + self.spot(2, 1, 1))
+        self.assertEqual(self.saved()["damage"], [[0, 11], [0, 0]])
+        self.run_app(self.pick(2) + self.spot(2, 0, 1))
+        self.assertEqual(self.saved(), self.game([41, 40]))
+
+    def test_back_leaves_commander_damage_and_rolls_first(self):
+        for opened in (self.hold(2, 0), self.CENTER):
+            self.file.unlink(missing_ok=True)
+            self.run_app(self.pick(2) + opened + "b" + self.spot(2, 1, 1))
+            self.assertEqual(self.saved(), self.game([40, 41]))
+
+    def test_high_roll(self):
+        for players in (2, 3, 4):
+            # Any tap puts the rolls away, without changing a total or the saved file.
+            self.file.unlink(missing_ok=True)
+            self.run_app(self.pick(players) + self.CENTER + self.spot(players, 0, 10))
+            self.assertFalse(self.file.exists())
+            self.run_app(self.pick(players) + self.CENTER + self.spot(players, 0, 10) + self.spot(players, 0, 1))
+            self.assertEqual(self.saved()["life"], [41] + [40] * (players - 1))
+
+    def test_rolls_differ(self):
+        frames = set()
+        for seed in range(1, 9):
+            picture = self.root / "roll.png"
+            self.run_app(self.pick(4) + self.CENTER, picture, seed=seed)
+            frames.add(picture.read_bytes())
+        self.assertGreater(len(frames), 4)
 
     def test_limits(self):
         self.run_app(self.pick(2) + self.spot(2, 0, -10) * 20 + self.spot(2, 1, 10) * 100)
@@ -95,10 +199,10 @@ class Life(unittest.TestCase):
 
     def test_starting_life(self):
         self.run_app(self.pick("start") + self.pick(2) + self.spot(2, 0, -1))
-        self.assertEqual(self.saved(), {"start": 20, "life": [19, 20]})
+        self.assertEqual(self.saved(), self.game([19, 20], start=20))
         # It is remembered for the next game.
         self.run_app(self.pick(3) + self.spot(3, 0, 1))
-        self.assertEqual(self.saved(), {"start": 20, "life": [21, 20, 20]})
+        self.assertEqual(self.saved(), self.game([21, 20, 20], start=20))
 
     def test_resume_after_restart_and_after_back(self):
         self.run_app(self.pick(3) + self.spot(3, 2, -10))
@@ -113,16 +217,26 @@ class Life(unittest.TestCase):
     def test_damaged_files_are_ignored(self):
         for text in ("", "{", '{"start":40}', '{"start":40,"life":[40]}', '{"start":40,"life":[1,2,3,4,5]}',
                      '{"start":30,"life":[1,2]}', '{"start":40,"life":[1,2', '{"start":40,"life":[1,99999]}',
-                     '{"start":40,"life":[1,-100]}', '{"start":40,"life":[1,]}', "x" * 500):
+                     '{"start":40,"life":[1,-100]}', '{"start":40,"life":[1,]}', "x" * 500,
+                     '{"start":40,"life":[1,2],"delta":[0]}', '{"start":40,"life":[1,2],"delta":[0,0]}',
+                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,0]]}',
+                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,0],[0]]}',
+                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,-1],[0,0]]}'):
             with self.subTest(text=text[:40]):
                 self.file.write_text(text)
                 self.assertNotIn("Resume", self.run_app("").stdout)
         self.file.write_text('{ "start": 20,\n "life": [ 7, -3 ] }\n')
         self.assertIn("Resume  7 / -3", self.run_app("").stdout)
 
+    def test_largest_file_fits(self):
+        big = self.game([-99] * 4, [-999] * 4, [[999] * 4] * 4)
+        self.file.write_text(json.dumps(big, separators=(",", ":")) + "\n")
+        self.run_app(self.pick("resume") + self.spot(4, 0, 1))
+        self.assertEqual(self.saved(), self.game([-98, -99, -99, -99], [-998, -999, -999, -999], [[999] * 4] * 4))
+
     def test_failed_save_is_shown_and_keeps_the_game(self):
         out = self.run_app(self.pick(2) + self.spot(2, 0, -10) + "b", fs=False).stdout
-        self.assertIn("Not saved to SD", out)
+        self.assertIn("Not saved", out)
         self.assertIn("Resume  30 / 40", out)
 
     def test_back_leaves(self):
@@ -133,8 +247,14 @@ class Life(unittest.TestCase):
     def test_pictures(self):
         PICTURES.mkdir(parents=True, exist_ok=True)
         for name, life in (("2", [18, 40]), ("3", [40, 7, 21]), ("4", [999, -99, 40, 35])):
-            self.file.write_text(json.dumps({"start": 40, "life": life}))
+            self.file.write_text(json.dumps(self.game(life)))
             self.run_app(self.pick("resume"), PICTURES / f"{name}-players.png")
+            self.run_app(self.pick("resume") + self.CENTER, PICTURES / f"{name}-rolls.png")
+            players = len(life)
+            keys = self.pick("resume") + self.hold(players, 0)
+            for other in range(1, players):
+                keys += self.spot(players, other, 1) * other * 3
+            self.run_app(keys, PICTURES / f"{name}-damage.png")
         self.run_app("", PICTURES / "setup.png")
 
 
