@@ -1,0 +1,103 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to a pull request cancels its older run. Every run on main finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 0.2.${{ github.run_number }}
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the C toolchains
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-riscv64-unknown-elf libssl-dev zlib1g-dev
+      - run: make deps
+      - run: make test
+      - name: Stamp the version
+        run: |
+          jq --arg v "$VERSION" '.version = $v' manifest.json > build/crosslife/manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crosslife
+          path: build/crosslife
+          if-no-files-found: error
+
+  # Every action runs the commit recorded in actions.lock. After changing a `uses:`,
+  # run `gh actions-lock --no-narrow` (gh extension install github/gh-actions-lock) and commit the result.
+  lockfile:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
+
+  # Every commit on main that passes becomes a pre-release, tagged with its version.
+  prerelease:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, lockfile]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: crosslife
+          path: crosslife
+      - run: zip -r crosslife.zip crosslife
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "v$VERSION" crosslife.zip crosslife/app.bin crosslife/manifest.json \
+            --prerelease --target "$GITHUB_SHA" --title "Crosslife $VERSION" \
+            --notes "Built from $GITHUB_SHA."
+
+  # Plugin Hub's custom catalog: one file on the generated `catalog` branch, read through
+  # raw.githubusercontent.com. It sends the reader to the pre-release for the app itself.
+  # It cannot be a release file too: the reader does not follow redirects for a catalog.
+  catalog:
+    needs: prerelease
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: crosslife
+          path: build/crosslife
+      - name: Publish the catalog
+        run: |
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" '{
+            name: "Crosslife",
+            schema_version: 1,
+            plugins: [{
+              name: "crosslife",
+              title, description, version,
+              repository: $repo,
+              base: "https://github.com/\($repo)/releases/download/\($tag)/",
+              files: ["app.bin", "manifest.json"]
+            }]
+          }' build/crosslife/manifest.json > build/catalog.json
+          git switch --orphan catalog
+          mv build/catalog.json .
+          git add catalog.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Catalog for $VERSION"
+          git push --force origin catalog

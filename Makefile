@@ -1,5 +1,5 @@
 # make deps   fetch dessen and the FreeInk SDK at the commits CrossPoint uses
-# make        build/life-counter/{app.bin,manifest.json}, ready for the SD card
+# make        build/crosslife/{app.bin,manifest.json}, ready for the SD card
 # make test   run the app in dessen's desktop runner
 RISCV ?= riscv64-unknown-elf-
 DEPS ?= deps
@@ -8,7 +8,7 @@ FREEINK_REV = 4aee76c9d865acfadceb27cd3d44c725b46d9f57
 
 SDK = $(DEPS)/dessen/sdk
 RUNNER = $(DEPS)/dessen/build/dessen
-OUT = build/life-counter
+OUT = build/crosslife
 CFLAGS = -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib -mno-relax \
          -fno-tree-loop-distribute-patterns -Wall -Wextra -Werror -I$(SDK) \
          -T $(SDK)/app.ld -Wl,--no-warn-rwx-segments

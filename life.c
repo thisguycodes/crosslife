@@ -163,7 +163,7 @@ static int row_y(int row) {
 static void draw_setup(void) {
   int lh = dsn_line_height(DSN_FONT_TITLE);
   dsn_clear();
-  dsn_text_box(0, 24, screen_w, lh, "Life Counter", 12, DSN_FONT_TITLE, DSN_ALIGN_CENTER, 1, DSN_TEXT_BOLD);
+  dsn_text_box(0, 24, screen_w, lh, "Crosslife", 9, DSN_FONT_TITLE, DSN_ALIGN_CENTER, 1, DSN_TEXT_BOLD);
   for (int row = 0; row < ROWS; row++) {
     char buf[48], *p = buf;
     if (row == 0) {

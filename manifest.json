@@ -1,5 +1,5 @@
 {
-  "title": "Life Counter",
-  "description": "Magic: The Gathering life totals for 2 to 4 players",
+  "title": "Crosslife",
+  "description": "Magic: The Gathering life totals for 2 to 4 players. BOOX Picco only.",
   "requires": ["touch"]
 }
