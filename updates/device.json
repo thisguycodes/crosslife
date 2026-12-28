@@ -1,0 +1,23 @@
+{
+  "title": "Crosslife Updates",
+  "description": "Install or update Crosslife on the reader.",
+  "browse": {
+    "url": "https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/catalog.json",
+    "items": "plugins",
+    "page_size": 8,
+    "fields": {
+      "title": "title",
+      "author": "description",
+      "id": "name",
+      "version": "version"
+    }
+  },
+  "download": {
+    "dest_dir": "/.crosspoint/plugins",
+    "bundle": {
+      "base": "base",
+      "files": "files",
+      "subdir": "{id}"
+    }
+  }
+}
