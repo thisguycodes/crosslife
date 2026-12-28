@@ -54,14 +54,10 @@ class Life(unittest.TestCase):
 
     @staticmethod
     def spot(players, player, step):
-        """Where a player taps for a step, from their own side of the device."""
-        top = players // 2
-        flipped = player < top
-        across = top if flipped else players - top
-        col = player if flipped else player - top
-        w, h = W // across, H // 2
-        x = w // 4 if step < 0 else 3 * w // 4
-        return Life.at(players, player, x, h - 20 if abs(step) == 10 else 60)
+        """A tap on a player's - or + for a step of 1, or a long press for 10."""
+        w = W // (players // 2 if player < players // 2 else players - players // 2)
+        x = (w - 88) // 4
+        return Life.at(players, player, x if step < 0 else w - 1 - x, 350, "T" if abs(step) == 10 else "t")
 
     @staticmethod
     def at(players, player, x, y, key="t"):
@@ -80,7 +76,7 @@ class Life(unittest.TestCase):
         return self.at(players, player, 60, 120, "T")
 
     def tap_delta(self, players, player):
-        return self.at(players, player, None, 264)
+        return self.at(players, player, None, 350)
 
     CENTER = f"t{W // 2},{H // 2};"
 
@@ -101,21 +97,24 @@ class Life(unittest.TestCase):
                         expected[player] += step
                         self.assertEqual(self.saved(), self.game(expected))
 
-    def test_whole_screen_responds(self):
-        # A 4-player tap anywhere but the middle changes exactly one total by 1 or 10.
-        for x in (0, 119, 120, 239, 240, 359, 360, 479):
-            for y in (0, 99, 100, 399, 400, 699, 700, 799):
-                if x in (239, 240) and y in (399, 400):
-                    continue
-                self.file.unlink(missing_ok=True)
-                self.run_app(self.pick(4) + f"t{x},{y};")
-                changes = [abs(n - 40) for n in self.saved()["life"] if n != 40]
-                self.assertIn(changes, ([1], [10]), (x, y))
+    def test_only_the_buttons_change_life(self):
+        # One panel of 4, in its player's own coordinates. The delta box starts out empty.
+        for player in (0, 3):
+            for x in (0, 40, 75, 76, 120, 163, 164, 200, 239):
+                for y in (60, 150, 299, 300, 350, 399):
+                    self.file.unlink(missing_ok=True)
+                    self.run_app(self.pick(4) + self.at(4, player, x, y))
+                    step = 0 if y < 300 or 76 <= x < 164 else -1 if x < 76 else 1
+                    with self.subTest(player=player, x=x, y=y):
+                        if step:
+                            self.assertEqual(self.saved()["life"][player], 40 + step)
+                        else:
+                            self.assertFalse(self.file.exists())
 
-    def test_slow_taps_on_controls_count_once(self):
-        # The -10 / +10 strip and the - and + marks; only the number opens commander damage.
-        self.run_app(self.pick(2) + self.at(2, 1, 400, 380, "T") + self.at(2, 1, 400, 264, "T"))
-        self.assertEqual(self.saved()["life"], [40, 51])
+    def test_only_the_buttons_change_commander_damage(self):
+        self.run_app(self.pick(2) + self.hold(2, 0) + self.at(2, 1, 60, 150) + self.at(2, 1, 400, 150, "T")
+                     + self.at(2, 1, None, 350))
+        self.assertFalse(self.file.exists())
 
     def test_delta_adds_up_and_is_dismissed(self):
         taps = self.pick(4) + self.spot(4, 0, -10) + self.spot(4, 0, 1) * 2 + self.spot(4, 3, 1)
@@ -123,9 +122,6 @@ class Life(unittest.TestCase):
         self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [-8, 0, 0, 1]))
         self.run_app(taps + self.tap_delta(4, 0))
         self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [0, 0, 0, 1]))
-        # With no delta showing, its place is part of the - and + halves again.
-        self.run_app(taps + self.tap_delta(4, 0) + self.at(4, 0, 110, 264))
-        self.assertEqual(self.saved(), self.game([31, 40, 40, 41], [-1, 0, 0, 1]))
 
     def test_delta_dismisses_on_every_panel(self):
         for players in (2, 3, 4):

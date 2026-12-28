@@ -7,7 +7,7 @@
 #define MAX_LIFE 999
 #define MAX_DAMAGE 999
 #define CENTER 36 // half the size of the high roll button in the middle of the screen
-#define MARKS_H 72 // height of the row with the - and + marks, and the delta between them
+#define DELTA_W 88
 #define ROWS 5 // setup rows: Resume, 2, 3 and 4 Players, Starting Life
 
 typedef struct {
@@ -224,9 +224,6 @@ static panel_t panel(int i) {
   return p;
 }
 
-// Height of the -10 / +10 strip on the player's near edge.
-static int strip_height(const panel_t *p) { return p->h / 4; }
-
 // A filled rectangle in the panel as its own player sees it.
 static void fill(const panel_t *p, int x, int y, int w, int h) {
   if (p->flipped) x = p->w - x - w, y = p->h - y - h;
@@ -302,15 +299,27 @@ static void draw_crown(const panel_t *p, int cx, int cy, int w) {
   fill(p, x, y + h, w, w / 8);
 }
 
-static int main_height(const panel_t *p) { return p->h - strip_height(p); }
-
-// The box with the delta, in the player's own coordinates: between the - and + marks.
+// In the player's own coordinates.
 typedef struct {
   int x, y, w, h;
 } box_t;
-static box_t delta_box(const panel_t *p) {
-  box_t b = {p->w / 2 - 44, main_height(p) - MARKS_H + 8, 88, MARKS_H - 16};
+
+// The row on the player's near edge: the - button, the delta and the + button.
+static int controls_y(const panel_t *p) { return p->h * 3 / 4; }
+
+// The - button (side 0), the delta (1) or the + button (2). They fill the row.
+static box_t control(const panel_t *p, int which) {
+  int side = (p->w - DELTA_W) / 2, y = controls_y(p);
+  box_t b = {which == 0 ? 0 : which == 1 ? side : side + DELTA_W, y, which == 1 ? DELTA_W : side, p->h - y};
   return b;
+}
+
+static int inside(const box_t *b, int x, int y) { return x >= b->x && x < b->x + b->w && y >= b->y && y < b->y + b->h; }
+
+static void outline(const panel_t *p, box_t b, int margin_x, int margin_y) {
+  b.x += margin_x, b.w -= 2 * margin_x, b.y += margin_y, b.h -= 2 * margin_y;
+  if (p->flipped) b.x = p->w - b.x - b.w, b.y = p->h - b.y - b.h;
+  dsn_stroke(p->x + b.x, p->y + b.y, b.w, b.h, DSN_BLACK, 2, 10, DSN_CORNERS_ALL);
 }
 
 static void draw_number(const panel_t *p, int n, int cy, int w) {
@@ -319,11 +328,16 @@ static void draw_number(const panel_t *p, int n, int cy, int w) {
   draw_centered(p, buf, len, p->w / 2, cy, w, 2 * w);
 }
 
+static void draw_button(const panel_t *p, int which, const char *mark) {
+  box_t b = control(p, which);
+  outline(p, b, 8, 8);
+  draw_centered(p, mark, 1, b.x + b.w / 2, b.y + b.h / 2, 32, 64);
+}
+
 static void draw_delta(const panel_t *p, int n) {
   char buf[8], *end = buf;
-  box_t b = delta_box(p);
-  int x = p->flipped ? p->w - b.x - b.w : b.x, y = p->flipped ? p->h - b.y - b.h : b.y;
-  dsn_stroke(p->x + x, p->y + y, b.w, b.h, DSN_BLACK, 2, 10, DSN_CORNERS_ALL);
+  box_t b = control(p, 1);
+  outline(p, b, 0, 22);
   if (n > 0) *end++ = '+';
   end = put_num(end, n);
   draw_centered(p, buf, (int)(end - buf), p->w / 2, b.y + b.h / 2, 14, 28);
@@ -331,7 +345,6 @@ static void draw_delta(const panel_t *p, int n) {
 
 static void draw_panel(int i) {
   panel_t p = panel(i);
-  int strip = strip_height(&p), main_h = p.h - strip;
   if (p.x) dsn_fill(p.x - 2, p.y, 4, p.h, DSN_BLACK);
   if (showing == SHOW_ROLLS) {
     draw_d20(&p, p.w / 2, p.h / 2, 100, 4, 0);
@@ -347,19 +360,14 @@ static void draw_panel(int i) {
     return;
   }
 
-  // The number stays clear of the button in the middle of the screen and the row of marks.
-  int marks_y = main_h - MARKS_H / 2, top = CENTER + 4, bottom = main_h - MARKS_H;
-  int w = (p.w - 32) * 2 / 7, tallest = (bottom - top) * 15 / 16;
+  // The number stays clear of the button in the middle of the screen and the controls.
+  int top = CENTER + 4, bottom = controls_y(&p), w = (p.w - 32) * 2 / 7, tallest = (bottom - top) * 15 / 16;
   if (2 * w > tallest) w = tallest / 2;
   draw_number(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], (top + bottom) / 2, w);
-  draw_centered(&p, "-", 1, p.w / 4 - 8, marks_y, 32, 64);
-  draw_centered(&p, "+", 1, p.w * 3 / 4 + 8, marks_y, 32, 64);
-  if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, marks_y, 48);
+  draw_button(&p, 0, "-");
+  draw_button(&p, 2, "+");
+  if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, (bottom + p.h) / 2, 48);
   else if (delta[i]) draw_delta(&p, delta[i]);
-  fill(&p, 0, main_h, p.w, 2);
-  fill(&p, p.w / 2 - 1, main_h, 2, strip);
-  draw_centered(&p, "-10", 3, p.w / 4, main_h + strip / 2, 20, 40);
-  draw_centered(&p, "+10", 3, p.w * 3 / 4, main_h + strip / 2, 20, 40);
 }
 
 static void draw_game(void) {
@@ -414,26 +422,24 @@ static int press(int x, int y, int is_long) {
     int px = x - p.x, py = y - p.y;
     if (px < 0 || py < 0 || px >= p.w || py >= p.h) continue;
     if (p.flipped) px = p.w - 1 - px, py = p.h - 1 - py;
-    int step = py >= main_height(&p) ? 10 : 1;
-    if (px < p.w / 2) step = -step;
+    box_t minus = control(&p, 0), middle = control(&p, 1), plus = control(&p, 2);
+    int step = inside(&plus, px, py) - inside(&minus, px, py);
+    if (is_long) step *= 10;
 
     if (showing == SHOW_DAMAGE) {
-      if (i != attacker) return change_damage(i, step) ? REDRAW_AND_SAVE : IGNORED;
+      if (i != attacker) return step && change_damage(i, step) ? REDRAW_AND_SAVE : IGNORED;
       showing = SHOW_LIFE;
       return REDRAW;
     }
-    box_t b = delta_box(&p);
-    if (delta[i] && px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h) {
+    if (step) return change_life(i, step) ? REDRAW_AND_SAVE : IGNORED;
+    if (delta[i] && inside(&middle, px, py)) {
       delta[i] = 0;
       return REDRAW_AND_SAVE;
     }
-    // Only on the number: a slow tap on a mark or a button still counts as a tap.
-    if (is_long && py < main_height(&p) - MARKS_H) {
-      attacker = i;
-      showing = SHOW_DAMAGE;
-      return REDRAW;
-    }
-    return change_life(i, step) ? REDRAW_AND_SAVE : IGNORED;
+    if (!is_long || py >= controls_y(&p)) return IGNORED;
+    attacker = i;
+    showing = SHOW_DAMAGE;
+    return REDRAW;
   }
   return IGNORED;
 }

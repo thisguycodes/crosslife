@@ -17,7 +17,7 @@ The firmware must include dessen. CrossPoint 2.1.0 does not; the `develop` branc
 
 ## Use
 
-- Tap the left or right side of your panel for −1 or +1, or the buttons at your edge for −10 or +10.
+- Tap − or + to change life by 1. Press and hold it to change life by 10.
 - The box beside your total shows how much it has changed. Tap the box to start again from zero.
 - Press and hold a life total to add commander damage from that player to the others. It is
   counted for each commander and also taken off life. Tap the panel with the crown to go back.
