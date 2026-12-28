@@ -17,7 +17,7 @@ typedef struct {
 enum { SHOW_LIFE, SHOW_DAMAGE, SHOW_ROLLS };
 
 static int life[MAX_PLAYERS], players;
-static int delta[MAX_PLAYERS];               // life change since the player last dismissed it
+static int delta[MAX_PLAYERS];               // life change since the player last dismissed it; not saved
 static int damage[MAX_PLAYERS][MAX_PLAYERS]; // commander damage: [from][to]
 static int rolls[MAX_PLAYERS];
 static int showing, attacker; // attacker: whose commander damage SHOW_DAMAGE edits
@@ -27,7 +27,7 @@ static int screen_w, screen_h;
 
 static int clamp(int n, int low, int high) { return n < low ? low : n > high ? high : n; }
 
-// ---- Saved game: {"start":40,"life":[40,37],"delta":[0,-3],"damage":[[0,3],[0,0]]} ----
+// ---- Saved game: {"start":40,"life":[40,37],"damage":[[0,3],[0,0]]} ----
 
 static char *put_str(char *p, const char *s) {
   while (*s) *p++ = *s++;
@@ -58,7 +58,6 @@ static void save(void) {
   char path[128], buf[256], *p = buf;
   p = put_num(put_str(p, "{\"start\":"), start_life);
   p = put_list(put_str(p, ",\"life\":"), life);
-  p = put_list(put_str(p, ",\"delta\":"), delta);
   p = put_str(p, ",\"damage\":[");
   for (int i = 0; i < players; i++) p = put_list(i ? put_str(p, ",") : p, damage[i]);
   p = put_str(p, "]}\n");
@@ -117,17 +116,15 @@ static void clear_game(void) {
 }
 
 // Reads the rest of the file after "start" into the game: the number of
-// players, or 0 when it is damaged. Files from before deltas and commander
-// damage end after "life".
+// players, or 0 when it is damaged. Files from before commander damage
+// end after "life".
 static int read_game(const char *p) {
   int count, n;
   p = read_list(read_key(p, "\"life\""), life, &count, MIN_LIFE);
   if (!p || count < 2) return 0;
-  const char *more = read_key(p, "\"delta\"");
+  const char *more = read_key(p, "\"damage\"");
   if (more) {
-    p = read_list(more, delta, &n, -999);
-    if (!p || n != count) return 0;
-    p = expect(read_key(p, "\"damage\""), "[");
+    p = expect(more, "[");
     for (int i = 0; i < count; i++) {
       p = read_list(i ? expect(p, ",") : p, damage[i], &n, 0);
       if (!p || n != count) return 0;
@@ -434,7 +431,7 @@ static int press(int x, int y, int is_long) {
     if (step) return change_life(i, step) ? REDRAW_AND_SAVE : IGNORED;
     if (delta[i] && inside(&middle, px, py)) {
       delta[i] = 0;
-      return REDRAW_AND_SAVE;
+      return REDRAW;
     }
     if (!is_long || py >= controls_y(&p)) return IGNORED;
     attacker = i;

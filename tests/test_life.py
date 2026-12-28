@@ -81,10 +81,9 @@ class Life(unittest.TestCase):
     CENTER = f"t{W // 2},{H // 2};"
 
     @staticmethod
-    def game(life, delta=None, damage=None, start=40):
+    def game(life, damage=None, start=40):
         n = len(life)
-        return {"start": start, "life": life, "delta": delta or [x - start for x in life],
-                "damage": damage or [[0] * n for _ in range(n)]}
+        return {"start": start, "life": life, "damage": damage or [[0] * n for _ in range(n)]}
 
     def test_every_control_of_every_panel(self):
         for players in (2, 3, 4):
@@ -116,21 +115,29 @@ class Life(unittest.TestCase):
                      + self.at(2, 1, None, 350))
         self.assertFalse(self.file.exists())
 
-    def test_delta_adds_up_and_is_dismissed(self):
-        taps = self.pick(4) + self.spot(4, 0, -10) + self.spot(4, 0, 1) * 2 + self.spot(4, 3, 1)
-        self.run_app(taps)
-        self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [-8, 0, 0, 1]))
-        self.run_app(taps + self.tap_delta(4, 0))
-        self.assertEqual(self.saved(), self.game([32, 40, 40, 41], [0, 0, 0, 1]))
+    def boxes(self, keys):
+        """How many delta boxes the last screen shows (strokes 88 wide)."""
+        last = self.run_app(keys).stdout.split("refresh")[-2]
+        return sum(line.startswith("stroke") and " 88x" in line for line in last.splitlines())
 
-    def test_delta_dismisses_on_every_panel(self):
+    def test_delta_shows_the_sum_and_is_dismissed(self):
         for players in (2, 3, 4):
             for player in range(players):
                 with self.subTest(players=players, player=player):
                     self.file.unlink(missing_ok=True)
-                    self.run_app(self.pick(players) + self.spot(players, player, 1) + self.tap_delta(players, player))
-                    self.assertEqual(self.saved()["delta"], [0] * players)
+                    game, plus, minus = self.pick(players), self.spot(players, player, 1), self.spot(players, player, -1)
+                    dismiss = self.tap_delta(players, player)
+                    self.assertEqual(self.boxes(game), 0)
+                    self.assertEqual(self.boxes(game + plus), 1)
+                    self.assertEqual(self.boxes(game + plus + minus), 0)
+                    self.assertEqual(self.boxes(game + plus + dismiss), 0)
                     self.assertEqual(self.saved()["life"][player], 41)
+                    self.assertEqual(self.boxes(game + plus + dismiss + minus), 1)
+
+    def test_delta_is_not_saved(self):
+        self.assertEqual(self.boxes(self.pick(2) + self.spot(2, 0, -10)), 1)
+        self.assertEqual(self.saved(), self.game([30, 40]))
+        self.assertEqual(self.boxes(self.pick("resume")), 0)
 
     def test_commander_damage(self):
         for players in (2, 3, 4):
@@ -214,10 +221,9 @@ class Life(unittest.TestCase):
         for text in ("", "{", '{"start":40}', '{"start":40,"life":[40]}', '{"start":40,"life":[1,2,3,4,5]}',
                      '{"start":30,"life":[1,2]}', '{"start":40,"life":[1,2', '{"start":40,"life":[1,99999]}',
                      '{"start":40,"life":[1,-100]}', '{"start":40,"life":[1,]}', "x" * 500,
-                     '{"start":40,"life":[1,2],"delta":[0]}', '{"start":40,"life":[1,2],"delta":[0,0]}',
-                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,0]]}',
-                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,0],[0]]}',
-                     '{"start":40,"life":[1,2],"delta":[0,0],"damage":[[0,-1],[0,0]]}'):
+                     '{"start":40,"life":[1,2],"damage":[[0,0]]}',
+                     '{"start":40,"life":[1,2],"damage":[[0,0],[0]]}',
+                     '{"start":40,"life":[1,2],"damage":[[0,-1],[0,0]]}'):
             with self.subTest(text=text[:40]):
                 self.file.write_text(text)
                 self.assertNotIn("Resume", self.run_app("").stdout)
@@ -225,10 +231,10 @@ class Life(unittest.TestCase):
         self.assertIn("Resume  7 / -3", self.run_app("").stdout)
 
     def test_largest_file_fits(self):
-        big = self.game([-99] * 4, [-999] * 4, [[999] * 4] * 4)
+        big = self.game([-99] * 4, [[999] * 4] * 4)
         self.file.write_text(json.dumps(big, separators=(",", ":")) + "\n")
         self.run_app(self.pick("resume") + self.spot(4, 0, 1))
-        self.assertEqual(self.saved(), self.game([-98, -99, -99, -99], [-998, -999, -999, -999], [[999] * 4] * 4))
+        self.assertEqual(self.saved(), self.game([-98, -99, -99, -99], [[999] * 4] * 4))
 
     def test_failed_save_is_shown_and_keeps_the_game(self):
         out = self.run_app(self.pick(2) + self.spot(2, 0, -10) + "b", fs=False).stdout
