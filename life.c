@@ -354,16 +354,15 @@ typedef struct {
 } places_t;
 
 static places_t places(const panel_t *p) {
-  // Clear of the button in the middle of the screen and of the controls.
-  int top = CENTER + 4, bottom = controls_y(p), middle = (top + bottom) / 2;
-  if (p->w > p->h) { // the skull is beside the digits
-    int w = (bottom - top) * 5 / 14, all = SKULL_W + 20 + 3 * w + 2 * (w / 4), left = (p->w - all) / 2;
-    places_t beside = {w, p->w - left, middle, left + SKULL_W / 2, middle - SKULL_H / 2};
-    return beside;
-  }
-  int w = (p->w - 32) * 2 / 7, skull_y = top + 6; // the skull is above the digits
-  places_t above = {w, (p->w + 3 * w + 2 * (w / 4)) / 2, skull_y + SKULL_H + 14 + w, p->w / 2, skull_y};
-  return above;
+  // The skull is above the digits, clear of the button in the middle of the screen.
+  int skull_y = CENTER + 10, top = skull_y + SKULL_H + 14, tallest = controls_y(p) - 10 - top;
+  int w = (p->w - 32) * 2 / 7;
+  if (2 * w > tallest) w = tallest / 2;
+  // The tens and ones are centered where the hundreds still fit beside them, else all three are.
+  int gap = w / 4, all = 3 * w + 2 * gap, right = p->w / 2 + w + gap / 2;
+  if (right - all < 12) right = (p->w + all) / 2;
+  places_t at = {w, right, top + w, p->w / 2, skull_y};
+  return at;
 }
 
 static void draw_button(const panel_t *p, int which, char mark) {

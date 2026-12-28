@@ -223,11 +223,8 @@ class Life(unittest.TestCase):
                     width = W // across
                     life = [40] * players
                     life[player] = -99
-                    # Beside the digits in a full-width panel, above them in a half-width one.
-                    x = width // 2 - 44 if width < W else 25
-                    if player < top:
-                        x = width - x - 88
-                    self.assertEqual(self.skulls(self.resume(life)), [(col * width + x, 0 if player < top else 1)])
+                    self.assertEqual(self.skulls(self.resume(life)),
+                                     [(col * width + width // 2 - 44, 0 if player < top else 1)])
 
     def black(self, keys, area, seed=1):
         """Every solid black rectangle on the last screen inside `area` (x, y, right, bottom)."""
@@ -283,6 +280,12 @@ class Life(unittest.TestCase):
             self.black(self.resume([40, 40, 40, n]), area) for n in (3, -3, -99, 99))
         self.assertEqual(len(minus_three - three), 1)
         self.assertEqual(minus_three - three, minus_99 - ninety_nine)
+
+    def test_two_digits_are_centered_in_a_full_width_panel(self):
+        for player in (0, 1):
+            digits = self.black(self.resume([88, 88]), self.area(2, player, 40, 300))
+            left, right = min(box[0] for box in digits), max(box[2] for box in digits)
+            self.assertLessEqual(abs((left + right) / 2 - W / 2), 1)
 
     def test_nothing_overlaps(self):
         for players in (2, 3, 4):
