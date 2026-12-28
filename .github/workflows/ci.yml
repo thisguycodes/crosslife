@@ -73,6 +73,7 @@ jobs:
   # It cannot be a release file too: the reader does not follow redirects for a catalog.
   # It also lists updates/, a plugin that opens this catalog on the reader itself. Those
   # files come from the tagged source; raise the version in its manifest when they change.
+  # Jobs of different runs may do this at once: see tools/catalog.py.
   catalog:
     needs: prerelease
     runs-on: ubuntu-26.04
@@ -86,25 +87,80 @@ jobs:
           path: build/crosslife
       - name: Publish the catalog
         run: |
-          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" --slurpfile updates updates/manifest.json '{
-            name: "Crosslife",
-            schema_version: 1,
-            plugins: [{
-              name: "crosslife",
-              title, description, version,
-              repository: $repo,
-              base: "https://github.com/\($repo)/releases/download/\($tag)/",
-              files: ["app.bin", "manifest.json"]
-            }, ($updates[0] + {
-              name: "crosslife-updates",
-              repository: $repo,
-              base: "https://raw.githubusercontent.com/\($repo)/\($tag)/updates/",
-              files: ["device.json", "manifest.json"]
-            })]
-          }' build/crosslife/manifest.json > build/catalog.json
-          git switch --orphan catalog
-          mv build/catalog.json .
-          git add catalog.json
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Catalog for $VERSION"
-          git push --force origin catalog
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" --slurpfile updates updates/manifest.json '[{
+            name: "crosslife",
+            title, description, version,
+            repository: $repo,
+            base: "https://github.com/\($repo)/releases/download/\($tag)/",
+            files: ["app.bin", "manifest.json"]
+          }, ($updates[0] + {
+            name: "crosslife-updates",
+            repository: $repo,
+            base: "https://raw.githubusercontent.com/\($repo)/\($tag)/updates/",
+            files: ["device.json", "manifest.json"]
+          })]' build/crosslife/manifest.json > build/entries.json
+          python3 tools/catalog.py publish build/entries.json
+
+  # Each open pull request is an app of its own in the catalog, such as "Crosslife PR #5".
+  # Pull requests from forks are left out: their token cannot write, and nobody has looked
+  # at their code yet.
+  pull-request-app:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    needs: [test, lockfile]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      TITLE: ${{ github.event.pull_request.title }}
+      COMMIT: ${{ github.event.pull_request.head.sha }}
+      TAG: pr-${{ github.event.pull_request.number }}-0.2.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: crosslife
+          path: build/pr
+      - name: Name it after the pull request
+        run: |
+          jq --arg number "$NUMBER" --arg title "$TITLE" --arg commit "${COMMIT:0:7}" \
+            '.title = "Crosslife PR #\($number)"
+            | .description = "Test build: \($title[0:80]) (\($commit)). BOOX Picco only."' \
+            build/pr/manifest.json > build/manifest.json
+          mv build/manifest.json build/pr/manifest.json
+      # Each build has its own release, so its files never change under a catalog that lists
+      # them. No --target: a tag on a commit that changes a workflow is refused.
+      - name: Publish the build
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" != false ]; then
+            gh release create "$TAG" build/pr/app.bin build/pr/manifest.json --prerelease \
+              --title "Crosslife PR #$NUMBER, $VERSION" \
+              --notes "Test build of #$NUMBER, commit $COMMIT. The tag does not point at that commit."
+          fi
+      - name: List it in the catalog
+        run: |
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" --arg number "$NUMBER" '[{
+            name: "crosslife-pr-\($number)",
+            title, description, version,
+            repository: $repo,
+            base: "https://github.com/\($repo)/releases/download/\($tag)/",
+            files: ["app.bin", "manifest.json"]
+          }]' build/pr/manifest.json > build/entries.json
+          python3 tools/catalog.py publish build/entries.json
+
+  # Removes the apps and releases of every closed pull request, not only the one just merged.
+  # One closed without merging is therefore removed by the next run on main.
+  cleanup:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/catalog.py cleanup
