@@ -1,0 +1,30 @@
+{
+  "name": "Crosslife",
+  "schema_version": 1,
+  "plugins": [
+    {
+      "name": "crosslife",
+      "title": "Crosslife",
+      "description": "Magic: The Gathering life totals for 2 to 4 players. BOOX Picco only.",
+      "version": "0.2.20",
+      "repository": "thisguycodes/crosslife",
+      "base": "https://github.com/thisguycodes/crosslife/releases/download/v0.2.20/",
+      "files": [
+        "app.bin",
+        "manifest.json"
+      ]
+    },
+    {
+      "title": "Crosslife Updates",
+      "description": "Install or update Crosslife on the reader.",
+      "version": "1.0.1",
+      "name": "crosslife-updates",
+      "repository": "thisguycodes/crosslife",
+      "base": "https://raw.githubusercontent.com/thisguycodes/crosslife/v0.2.20/updates/",
+      "files": [
+        "device.json",
+        "manifest.json"
+      ]
+    }
+  ]
+}
