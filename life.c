@@ -244,13 +244,15 @@ static void draw_char(const panel_t *p, char c, int x, int y, int w, int h) {
   if (bits & 64) fill(p, x, y + mid, w, t);
 }
 
-static void draw_centered(const panel_t *p, const char *s, int len, int cx, int cy, int w, int h) {
-  int gap = w / 4, thin = w / 5, total = -gap; // a 1 is only as wide as its stroke
-  for (int i = 0; i < len; i++) total += (s[i] == '1' ? thin : w) + gap;
-  for (int i = 0, x = cx - total / 2; i < len; i++) {
-    int width = s[i] == '1' ? thin : w;
-    draw_char(p, s[i], x + width - w, cy - h / 2, w, h);
-    x += width + gap;
+// The display works like a segmented LCD: digits and signs have fixed places and are only on or off.
+// Draws n in `cells` places of width w that end at `right`: digits fill them from the right, and the
+// sign is always in the leftmost one.
+static void draw_cells(const panel_t *p, int n, int cells, int show_plus, int right, int cy, int w) {
+  int step = w + w / 4, y = cy - w, left = n < 0 ? -n : n;
+  if (n < 0 || show_plus) draw_char(p, n < 0 ? '-' : '+', right - w - (cells - 1) * step, y, w, 2 * w);
+  for (int x = right - w;; x -= step) {
+    draw_char(p, (char)('0' + left % 10), x, y, w, 2 * w);
+    if (!(left /= 10)) break;
   }
 }
 
@@ -332,10 +334,11 @@ static void round_fill(const panel_t *p, int x, int y, int w, int h, int color, 
   dsn_fill_round(p->x + x, p->y + y, w, h, color, radius, DSN_CORNERS_ALL);
 }
 
-// The sign for a dead player, SKULL_H tall from y down.
+// The sign for a dead player, from y down.
+#define SKULL_W 88
 #define SKULL_H 92
 static void draw_skull(const panel_t *p, int cx, int y) {
-  round_fill(p, cx - 44, y, 88, 68, DSN_BLACK, 32);
+  round_fill(p, cx - SKULL_W / 2, y, SKULL_W, 68, DSN_BLACK, 32);
   round_fill(p, cx - 26, y + 54, 52, SKULL_H - 54, DSN_BLACK, 8);
   round_fill(p, cx - 32, y + 26, 22, 24, DSN_WHITE, 10);
   round_fill(p, cx + 10, y + 26, 22, 24, DSN_WHITE, 10);
@@ -344,25 +347,34 @@ static void draw_skull(const panel_t *p, int cx, int y) {
   round_fill(p, cx + 8, y + 74, 4, SKULL_H - 74, DSN_WHITE, 0);
 }
 
-static void draw_number(const panel_t *p, int n, int cy, int w) {
-  char buf[8];
-  int len = (int)(put_num(buf, n) - buf);
-  draw_centered(p, buf, len, p->w / 2, cy, w, 2 * w);
+// Where a panel's three life digits and its skull go, whether or not they are on.
+typedef struct {
+  int digit_w, right, cy; // the digits' width, right edge and middle
+  int skull_x, skull_y;   // the skull's middle and top
+} places_t;
+
+static places_t places(const panel_t *p) {
+  // The skull is above the digits, clear of the button in the middle of the screen.
+  int skull_y = CENTER + 10, top = skull_y + SKULL_H + 14, tallest = controls_y(p) - 10 - top;
+  int w = (p->w - 32) * 2 / 7;
+  if (2 * w > tallest) w = tallest / 2;
+  // The tens and ones are centered where the hundreds still fit beside them, else all three are.
+  int gap = w / 4, all = 3 * w + 2 * gap, right = p->w / 2 + w + gap / 2;
+  if (right - all < 12) right = (p->w + all) / 2;
+  places_t at = {w, right, top + w, p->w / 2, skull_y};
+  return at;
 }
 
-static void draw_button(const panel_t *p, int which, const char *mark) {
+static void draw_button(const panel_t *p, int which, char mark) {
   box_t b = control(p, which);
   outline(p, b, 8, 8);
-  draw_centered(p, mark, 1, b.x + b.w / 2, b.y + b.h / 2, 32, 64);
+  draw_char(p, mark, b.x + b.w / 2 - 16, b.y + b.h / 2 - 32, 32, 64);
 }
 
 static void draw_delta(const panel_t *p, int n) {
-  char buf[8], *end = buf;
   box_t b = control(p, 1);
   outline(p, b, 0, 22);
-  if (n > 0) *end++ = '+';
-  end = put_num(end, n);
-  draw_centered(p, buf, (int)(end - buf), p->w / 2, b.y + b.h / 2, 14, 28);
+  draw_cells(p, n, 4, n > 0, p->w / 2 + 32, b.y + b.h / 2, 14); // a sign and three digits
 }
 
 static void draw_panel(int i) {
@@ -370,7 +382,7 @@ static void draw_panel(int i) {
   if (p.x) dsn_fill(p.x - 2, p.y, 4, p.h, DSN_BLACK);
   if (showing == SHOW_ROLLS) {
     draw_d20(&p, p.w / 2, p.h / 2, 100, 4, 0);
-    draw_number(&p, rolls[i], p.h / 2, 40);
+    draw_cells(&p, rolls[i], 2, 0, p.w / 2 + 45, p.h / 2, 40);
     return;
   }
   if (showing == SHOW_DAMAGE && i == attacker) {
@@ -382,19 +394,12 @@ static void draw_panel(int i) {
     return;
   }
 
-  // The number stays clear of the button in the middle of the screen and the controls.
-  int top = CENTER + 4, bottom = controls_y(&p), w = (p.w - 32) * 2 / 7, tallest = (bottom - top) * 15 / 16;
-  if (2 * w > tallest) w = tallest / 2;
-  int number_y = (top + bottom) / 2;
-  if (is_dead(i)) {
-    draw_skull(&p, p.w / 2, top + 6);
-    w = 58;
-    number_y = top + 6 + SKULL_H + 16 + w;
-  }
-  draw_number(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], number_y, w);
-  draw_button(&p, 0, "-");
-  draw_button(&p, 2, "+");
-  if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, (bottom + p.h) / 2, 48);
+  places_t at = places(&p);
+  if (is_dead(i)) draw_skull(&p, at.skull_x, at.skull_y);
+  draw_cells(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], 3, 0, at.right, at.cy, at.digit_w);
+  draw_button(&p, 0, '-');
+  draw_button(&p, 2, '+');
+  if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, (controls_y(&p) + p.h) / 2, 48);
   else if (delta[i]) draw_delta(&p, delta[i]);
 }
 

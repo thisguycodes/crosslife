@@ -226,6 +226,112 @@ class Life(unittest.TestCase):
                     self.assertEqual(self.skulls(self.resume(life)),
                                      [(col * width + width // 2 - 44, 0 if player < top else 1)])
 
+    def black(self, keys, area, seed=1):
+        """Every solid black rectangle on the last screen inside `area` (x, y, right, bottom)."""
+        last = self.run_app(keys, seed=seed).stdout.split("refresh")[-2]
+        found = set()
+        for m in re.finditer(r"^fill (\d+),(\d+) (\d+)x(\d+) c4$", last, re.M):
+            x, y, w, h = map(int, m.groups())
+            if area[0] <= x and area[1] <= y and x + w <= area[2] and y + h <= area[3]:
+                found.add((x, y, x + w, y + h))
+        return found
+
+    @staticmethod
+    def area(players, player, top, bottom):
+        """Part of a panel on screen, from its player's `top` to `bottom`; inside the dividing lines."""
+        first = players // 2
+        flipped = player < first
+        across, col = (first, player) if flipped else (players - first, player - first)
+        width, half = W // across, H // 2
+        y = (half - bottom, half - top) if flipped else (half + top, half + bottom)
+        return (col * width + 3, y[0], (col + 1) * width - 3, y[1])
+
+    # Between them these switch every segment of three digits on and off.
+    TOTALS = (888, 0, 1, 2, 5, 40, 100, 111, 222, 555, 999)
+
+    def test_digits_only_switch_on_and_off(self):
+        for players in (2, 3, 4):
+            for player in range(players):
+                with self.subTest(players=players, player=player):
+                    area, other = self.area(players, player, 40, 300), (player + 1) % players
+                    lit = {}
+                    for total in self.TOTALS + (-3, -20, -99):
+                        life = [40] * players
+                        life[player] = total
+                        lit[total] = self.black(self.resume(life), area)
+                        # The same total on a player killed by commander damage: only the skull is new.
+                        damage = [[0] * players for _ in range(players)]
+                        damage[other][player] = 21
+                        dead = self.black(self.resume(life, damage), area)
+                        self.assertEqual(dead, lit[total], total)
+                    everywhere = set().union(*lit.values())
+                    self.assertEqual(lit[888], everywhere)
+                    self.assertEqual(len(everywhere), 3 * 7)
+                    # Commander damage uses the same places.
+                    for total in self.TOTALS:
+                        damage = [[0] * players for _ in range(players)]
+                        damage[other][player] = total
+                        shown = self.black(self.resume([40] * players, damage) + self.hold(players, other), area)
+                        self.assertEqual(shown, lit[total], total)
+
+    def test_minus_has_one_place(self):
+        area = self.area(4, 3, 40, 300)
+        three, minus_three, minus_99, ninety_nine = (
+            self.black(self.resume([40, 40, 40, n]), area) for n in (3, -3, -99, 99))
+        self.assertEqual(len(minus_three - three), 1)
+        self.assertEqual(minus_three - three, minus_99 - ninety_nine)
+
+    def test_two_digits_are_centered_in_a_full_width_panel(self):
+        for player in (0, 1):
+            digits = self.black(self.resume([88, 88]), self.area(2, player, 40, 300))
+            left, right = min(box[0] for box in digits), max(box[2] for box in digits)
+            self.assertLessEqual(abs((left + right) / 2 - W / 2), 1)
+
+    def test_nothing_overlaps(self):
+        for players in (2, 3, 4):
+            for player in range(players):
+                with self.subTest(players=players, player=player):
+                    life = [40] * players
+                    life[player] = -99
+                    digits = self.black(self.resume([888] * players), self.area(players, player, 40, 300))
+                    last = self.run_app(self.resume(life)).stdout.split("refresh")[-2]
+                    skull = [tuple(map(int, m)) for m in re.findall(r"^fill (\d+),(\d+) (\d+)x(\d+) c4 r", last, re.M)]
+                    buttons = [tuple(map(int, m)) for m in re.findall(r"^stroke (\d+),(\d+) (\d+)x(\d+)", last, re.M)]
+                    roll = [(W // 2 - 36, H // 2 - 36, 72, 72)]
+                    self.assertEqual((len(skull), len(buttons)), (2, 2 * players))
+                    for x, y, w, h in skull + buttons + roll:
+                        for left, top, right, bottom in digits:
+                            self.assertFalse(x < right and left < x + w and y < bottom and top < y + h)
+                    for x, y, w, h in buttons + roll:
+                        for sx, sy, sw, sh in skull:
+                            self.assertFalse(x < sx + sw and sx < x + w and y < sy + sh and sy < y + h)
+
+    def test_delta_only_switches_on_and_off(self):
+        # A new game each time, so the delta is exactly these steps.
+        for player in (0, 3):
+            left, top, right, bottom = self.area(4, player, 300, 400)
+            box = (left + 76, top, right - 76, bottom)
+            plus, minus = (self.spot(4, player, step) for step in (1, -1))
+            tens, minus_tens = (self.spot(4, player, step) for step in (10, -10))
+            lit = {n: self.black(self.pick(4) + keys, box) for n, keys in {
+                8: plus * 8, 1: plus, -1: minus, -2: minus * 2, -5: minus * 5, -8: minus * 8, 100: tens * 10, -100: minus_tens * 10,
+                88: tens * 8 + plus * 8, -88: minus_tens * 8 + minus * 8}.items()}
+            bar = lit[-1] & lit[-2] & lit[-5]  # 1, 2 and 5 share no segment
+            self.assertEqual(len(bar), 1)  # the minus
+            self.assertTrue(bar <= lit[-88] and bar <= lit[-100])
+            self.assertEqual(len(lit[8] - lit[-8]), 1)  # and what turns it into a plus
+            for n in (1, 8, 88, 100):
+                self.assertEqual(lit[n] - lit[-n], lit[8] - lit[-8])
+                self.assertEqual(lit[-n] - lit[n], set())
+
+    def test_rolls_only_switch_on_and_off(self):
+        area = (3, H // 2 + 3, W // 2 - 3, H)
+        lit = set()
+        for seed in range(1, 60):
+            lit |= self.black(self.pick(4) + self.CENTER, area, seed=seed)
+        # The die's two upright edges, 0 to 9 on the right, and 1 or 2 on the left.
+        self.assertLessEqual(len(lit), 2 + 7 + 6)
+
     def test_high_roll(self):
         for players in (2, 3, 4):
             # Any tap puts the rolls away, without changing a total or the saved file.
@@ -306,10 +412,13 @@ class Life(unittest.TestCase):
             self.run_app(keys, PICTURES / f"{name}-damage.png")
         self.run_app("", PICTURES / "setup.png")
         dead = [[0, 21, 0, 0], [0] * 4, [0] * 4, [0] * 4]
-        self.run_app(self.resume([-3, 12, 40, 0], dead), PICTURES / "dead-4.png")
-        self.run_app(self.resume([-3, 12, 40, 0], dead) + self.hold(4, 0), PICTURES / "dead-4-damage.png")
-        self.run_app(self.resume([-99, 40, -99]), PICTURES / "dead-3.png")
-        self.run_app(self.resume([18, 0]), PICTURES / "dead-2.png")
+        for name, life, damage in (("a", [40, 7], None), ("b", [-3, 111], None), ("c", [21, 40, -99], None),
+                                   ("d", [-3, 12, 40, 100], dead)):
+            self.run_app(self.resume(life, damage), PICTURES / f"lcd-{name}.png")
+        self.run_app(self.resume([-3, 12, 40, 0], dead) + self.hold(4, 0), PICTURES / "lcd-e.png")
+        self.run_app(self.pick(4) + self.spot(4, 0, -10) * 2 + self.spot(4, 3, 1) + self.spot(4, 1, 10) * 11,
+                     PICTURES / "lcd-f.png")
+        self.run_app(self.pick(4) + self.CENTER, PICTURES / "lcd-g.png", seed=4)
 
 
 if __name__ == "__main__":
