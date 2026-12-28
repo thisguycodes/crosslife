@@ -40,8 +40,10 @@ update without a computer, also install **Crosslife Updates** from the same cata
 
 ### Test builds
 
-The catalog also lists **Crosslife DEV**: the newest build of all, from a pull request or `main`.
-It may be broken. It installs next to Crosslife and keeps its own saved game.
+Each open pull request is listed as an app of its own, such as **Crosslife PR #5**. It may be
+broken. It installs next to Crosslife and keeps its own saved game. It leaves
+the catalog when the pull request is merged, or with the next merge if it is closed without one.
+A copy on your reader stays until you remove it.
 
 ## Install by hand
 
