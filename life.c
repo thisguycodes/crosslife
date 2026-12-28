@@ -264,12 +264,12 @@ static void line(const panel_t *p, int x0, int y0, int x1, int y1, int width) {
   else dsn_line(p->x + x0, p->y + y0, p->x + x1, p->y + y1, width, DSN_BLACK);
 }
 
-static void triangle(const panel_t *p, int ax, int ay, int bx, int by, int cx, int cy) {
+static void triangle(const panel_t *p, int ax, int ay, int bx, int by, int cx, int cy, int color) {
   if (p->flipped) {
     ax = p->w - 1 - ax, bx = p->w - 1 - bx, cx = p->w - 1 - cx;
     ay = p->h - 1 - ay, by = p->h - 1 - by, cy = p->h - 1 - cy;
   }
-  dsn_triangle(p->x + ax, p->y + ay, p->x + bx, p->y + by, p->x + cx, p->y + cy, DSN_BLACK);
+  dsn_triangle(p->x + ax, p->y + ay, p->x + bx, p->y + by, p->x + cx, p->y + cy, color);
 }
 
 // A d20 seen from the front: a hexagon, with its near face when `face` is set.
@@ -290,12 +290,21 @@ static void draw_d20(const panel_t *p, int cx, int cy, int r, int width, int fac
   }
 }
 
+// A filled hexagon of the same shape as the d20.
+static void fill_hexagon(const panel_t *p, int cx, int cy, int r, int color) {
+  int side = r * 7 / 8, half = r / 2;
+  triangle(p, cx, cy - r, cx - side, cy - half, cx + side, cy - half, color);
+  triangle(p, cx - side, cy - half, cx + side, cy - half, cx - side, cy + half, color);
+  triangle(p, cx + side, cy - half, cx - side, cy + half, cx + side, cy + half, color);
+  triangle(p, cx, cy + r, cx - side, cy + half, cx + side, cy + half, color);
+}
+
 // The sign for commander damage.
 static void draw_crown(const panel_t *p, int cx, int cy, int w) {
   int h = w / 2, x = cx - w / 2, y = cy - w * 5 / 16;
-  triangle(p, x, y, x, y + h, x + w * 9 / 20, y + h);
-  triangle(p, x + w / 2, y, x + w / 5, y + h, x + w * 4 / 5, y + h);
-  triangle(p, x + w - 1, y, x + w - 1, y + h, x + w * 11 / 20, y + h);
+  triangle(p, x, y, x, y + h, x + w * 9 / 20, y + h, DSN_BLACK);
+  triangle(p, x + w / 2, y, x + w / 5, y + h, x + w * 4 / 5, y + h, DSN_BLACK);
+  triangle(p, x + w - 1, y, x + w - 1, y + h, x + w * 11 / 20, y + h, DSN_BLACK);
   fill(p, x, y + h, w, w / 8);
 }
 
@@ -377,10 +386,21 @@ static void draw_delta(const panel_t *p, int n) {
   draw_cells(p, n, 4, n > 0, p->w / 2 + 32, b.y + b.h / 2, 14); // a sign and three digits
 }
 
+// Players who tie for the highest roll all win.
+static int won_roll(int player) {
+  for (int i = 0; i < players; i++)
+    if (rolls[i] > rolls[player]) return 0;
+  return 1;
+}
+
 static void draw_panel(int i) {
   panel_t p = panel(i);
   if (p.x) dsn_fill(p.x - 2, p.y, 4, p.h, DSN_BLACK);
   if (showing == SHOW_ROLLS) {
+    if (won_roll(i)) { // a thick frame around the die
+      fill_hexagon(&p, p.w / 2, p.h / 2, 122, DSN_BLACK);
+      fill_hexagon(&p, p.w / 2, p.h / 2, 98, DSN_WHITE);
+    }
     draw_d20(&p, p.w / 2, p.h / 2, 100, 4, 0);
     draw_cells(&p, rolls[i], 2, 0, p.w / 2 + 45, p.h / 2, 40);
     return;

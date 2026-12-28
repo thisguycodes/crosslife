@@ -324,6 +324,47 @@ class Life(unittest.TestCase):
                 self.assertEqual(lit[n] - lit[-n], lit[8] - lit[-8])
                 self.assertEqual(lit[-n] - lit[n], set())
 
+    def rolls(self, players, seed):
+        """What each player rolled, read from the digits, and who has the winner's frame."""
+        keys = self.pick(players) + self.CENTER
+        last = self.run_app(keys, seed=seed).stdout.split("refresh")[-2]
+        frames = [tuple(map(int, m)) for m in re.findall(r"^triangle (\d+),(\d+) .*c4$", last, re.M)]
+        digits = {63: 0, 6: 1, 91: 2, 79: 3, 102: 4, 109: 5, 125: 6, 7: 7, 127: 8, 111: 9}
+        rolled, framed = [], []
+        for player in range(players):
+            first = players // 2
+            flipped = player < first
+            across, col = (first, player) if flipped else (players - first, player - first)
+            width, half = W // across, H // 2
+            left, top = col * width, 0 if flipped else half
+            lit = self.black(keys, (left + 3, top, left + width - 3, top + half), seed)
+            if flipped:  # as the player sees it
+                lit = {(left + width - r, half - b, left + width - x, half - y) for x, y, r, b in lit}
+            else:
+                lit = {(x - left, y - half, r - left, b - half) for x, y, r, b in lit}
+            value = 0
+            for x in (width // 2 - 45, width // 2 + 5):  # two places, 40x80 and 8 thick
+                y = half // 2 - 40
+                segments = ((x, y, x + 40, y + 8), (x + 32, y, x + 40, y + 44), (x + 32, y + 36, x + 40, y + 80),
+                            (x, y + 72, x + 40, y + 80), (x, y + 36, x + 8, y + 80), (x, y, x + 8, y + 44),
+                            (x, y + 36, x + 40, y + 44))
+                bits = sum(1 << i for i, box in enumerate(segments) if box in lit)
+                value = value * 10 + (digits[bits] if bits else 0)
+            rolled.append(value)
+            framed.append(any(left <= x < left + width and top <= y < top + half for x, y in frames))
+        return rolled, framed
+
+    def test_highest_roll_is_framed(self):
+        ties = 0
+        for players in (2, 3, 4):
+            for seed in range(1, 31):
+                rolled, framed = self.rolls(players, seed)
+                with self.subTest(players=players, seed=seed, rolled=rolled):
+                    self.assertTrue(all(1 <= roll <= 20 for roll in rolled))
+                    self.assertEqual(framed, [roll == max(rolled) for roll in rolled])
+                ties += framed.count(True) > 1
+        self.assertGreater(ties, 0)  # so ties were really tried
+
     def test_rolls_only_switch_on_and_off(self):
         area = (3, H // 2 + 3, W // 2 - 3, H)
         lit = set()
@@ -418,7 +459,10 @@ class Life(unittest.TestCase):
         self.run_app(self.resume([-3, 12, 40, 0], dead) + self.hold(4, 0), PICTURES / "lcd-e.png")
         self.run_app(self.pick(4) + self.spot(4, 0, -10) * 2 + self.spot(4, 3, 1) + self.spot(4, 1, 10) * 11,
                      PICTURES / "lcd-f.png")
-        self.run_app(self.pick(4) + self.CENTER, PICTURES / "lcd-g.png", seed=4)
+        for players in (2, 3, 4):
+            tied = next(seed for seed in range(1, 200) if sum(self.rolls(players, seed)[1]) == 2)
+            self.run_app(self.pick(players) + self.CENTER, PICTURES / f"roll-{players}.png", seed=4)
+            self.run_app(self.pick(players) + self.CENTER, PICTURES / f"roll-{players}-tie.png", seed=tied)
 
 
 if __name__ == "__main__":
