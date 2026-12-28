@@ -36,10 +36,20 @@ jobs:
           path: build/crosslife
           if-no-files-found: error
 
+  # Every action runs the commit recorded in actions.lock. After changing a `uses:`,
+  # run `gh actions-lock --no-narrow` (gh extension install github/gh-actions-lock) and commit the result.
+  lockfile:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
+
   # Every commit on main that passes becomes a pre-release, tagged with its version.
   prerelease:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, lockfile]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
