@@ -2,7 +2,20 @@
   "title": "Crosslife Updates",
   "description": "Install or update Crosslife on the reader.",
   "browse": {
-    "url": "https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/catalog.json",
+    "url": "https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/releases.json",
+    "headers": {
+      "Accept": "application/vnd.github.raw+json"
+    },
+    "lists": [
+      {
+        "title": "Releases",
+        "url": "https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/releases.json"
+      },
+      {
+        "title": "Test builds",
+        "url": "https://api.github.com/repos/thisguycodes/crosslife/contents/test-builds.json?ref=catalog"
+      }
+    ],
     "items": "plugins",
     "page_size": 8,
     "fields": {

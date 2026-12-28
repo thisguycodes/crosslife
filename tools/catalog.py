@@ -1,4 +1,8 @@
-"""Changes catalog.json on the generated `catalog` branch.
+"""Changes the generated `catalog` branch.
+
+  catalog.json       every app; Plugin Hub's web page reads this, and so does this script
+  releases.json      only the permanent apps  } the two lists of Crosslife Updates,
+  test-builds.json   only pull requests       } written from catalog.json every time
 
   catalog.py publish <entries.json>   add or update these entries
   catalog.py cleanup                  remove the test apps and test releases of closed pull requests
@@ -75,9 +79,18 @@ def change_catalog(change, message):
         if plugins is None:
             print("The catalog stays as it is.")
             return
-        text = json.dumps({**catalog, "plugins": sorted(plugins, key=order)}, indent=2) + "\n"
-        blob = git("hash-object", "-w", "--stdin", stdin=text).strip()
-        tree = git("mktree", stdin=f"100644 blob {blob}\tcatalog.json\n").strip()
+        plugins = sorted(plugins, key=order)
+        files = {
+            "catalog.json": plugins,
+            "releases.json": [plugin for plugin in plugins if plugin["name"] in PERMANENT],
+            "test-builds.json": [plugin for plugin in plugins if plugin["name"] not in PERMANENT],
+        }
+        listing = ""
+        for name, content in files.items():
+            text = json.dumps({**catalog, "plugins": content}, indent=2) + "\n"
+            blob = git("hash-object", "-w", "--stdin", stdin=text).strip()
+            listing += f"100644 blob {blob}\t{name}\n"
+        tree = git("mktree", stdin=listing).strip()
         commit = git("commit-tree", tree, "-m", message).strip()
         if subprocess.run(["git", "push", "--quiet", f"--force-with-lease={REF}:{before}", "origin",
                            f"{commit}:{REF}"]).returncode == 0:

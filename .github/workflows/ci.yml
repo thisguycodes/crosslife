@@ -95,6 +95,9 @@ jobs:
   # It cannot be a release file too: the reader does not follow redirects for a catalog.
   # It also lists updates/, a plugin that opens this catalog on the reader itself. Those
   # files come from the tagged source; raise the version in its manifest when they change.
+  # It has two lists. Releases come through raw.githubusercontent.com, which can serve an old
+  # copy for five minutes. Test builds come through GitHub's API, which is up to date but
+  # allows only 60 requests an hour from one IP address, shared by everyone on its network.
   # Jobs of different runs may do this at once: see tools/catalog.py.
   catalog:
     needs: [test, prerelease]
