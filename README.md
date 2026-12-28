@@ -29,8 +29,14 @@ This repository has its own catalog, which you add once:
 6. Choose **Browse** beside it, then **Install** on Crosslife.
 7. On the reader, open **Home → Plugins → Crosslife**.
 
-New versions show up in the same place with an **Update** button. Custom catalogs appear only on
-this web page, not in Plugin Hub on the reader. An update keeps your saved game; **Remove** deletes it.
+New versions show up in the same place with an **Update** button. An update keeps your saved
+game; **Remove** deletes it.
+
+### Update on the reader
+
+Custom catalogs appear only on that web page, not in Plugin Hub on the reader. To install and
+update without a computer, also install **Crosslife Updates** from the same catalog. Then open
+**Home → Plugins → Crosslife Updates** on the reader and choose Crosslife.
 
 ## Install by hand
 

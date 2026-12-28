@@ -71,6 +71,8 @@ jobs:
   # Plugin Hub's custom catalog: one file on the generated `catalog` branch, read through
   # raw.githubusercontent.com. It sends the reader to the pre-release for the app itself.
   # It cannot be a release file too: the reader does not follow redirects for a catalog.
+  # It also lists updates/, a plugin that opens this catalog on the reader itself. Those
+  # files come from the tagged source; raise the version in its manifest when they change.
   catalog:
     needs: prerelease
     runs-on: ubuntu-26.04
@@ -84,7 +86,7 @@ jobs:
           path: build/crosslife
       - name: Publish the catalog
         run: |
-          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" '{
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" --slurpfile updates updates/manifest.json '{
             name: "Crosslife",
             schema_version: 1,
             plugins: [{
@@ -93,7 +95,12 @@ jobs:
               repository: $repo,
               base: "https://github.com/\($repo)/releases/download/\($tag)/",
               files: ["app.bin", "manifest.json"]
-            }]
+            }, ($updates[0] + {
+              name: "crosslife-updates",
+              repository: $repo,
+              base: "https://raw.githubusercontent.com/\($repo)/\($tag)/updates/",
+              files: ["device.json", "manifest.json"]
+            })]
           }' build/crosslife/manifest.json > build/catalog.json
           git switch --orphan catalog
           mv build/catalog.json .
