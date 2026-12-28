@@ -36,12 +36,14 @@ game; **Remove** deletes it.
 
 Custom catalogs appear only on that web page, not in Plugin Hub on the reader. To install and
 update without a computer, also install **Crosslife Updates** from the same catalog. Then open
-**Home → Plugins → Crosslife Updates** on the reader and choose Crosslife.
+**Home → Plugins → Crosslife Updates** on the reader, and choose Crosslife under **Releases**. A
+new release can take five minutes to show up there.
 
 ### Test builds
 
-Each open pull request is listed as an app of its own, such as **Crosslife PR #5**. It may be
-broken. It installs next to Crosslife and keeps its own saved game. It leaves
+Each open pull request is listed as an app of its own, such as **Crosslife PR #5**, under **Test
+builds** in Crosslife Updates. That list is always up to date, but GitHub allows only 60 visits an
+hour from one network. If it stops opening, try again later. A test build may be broken. It installs next to Crosslife and keeps its own saved game. It leaves
 the catalog when the pull request is merged, or with the next merge if it is closed without one.
 A copy on your reader stays until you remove it.
 

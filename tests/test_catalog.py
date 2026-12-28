@@ -70,10 +70,12 @@ class Catalog(unittest.TestCase):
         for run in runs:
             (self.github / "releases" / f"v0.2.16-pr{number}.{run}").touch()
 
-    def plugins(self):
-        return json.loads(self.git("show", "catalog:catalog.json", cwd=self.remote))["plugins"]
+    def plugins(self, name="catalog.json"):
+        return json.loads(self.git("show", f"catalog:{name}", cwd=self.remote))["plugins"]
 
     def catalog(self):
+        # The two smaller lists always hold the same apps between them, in the same order.
+        self.assertEqual(self.plugins("releases.json") + self.plugins("test-builds.json"), self.plugins())
         return {plugin["name"]: plugin["version"] for plugin in self.plugins()}
 
     def releases(self):
@@ -85,6 +87,10 @@ class Catalog(unittest.TestCase):
         self.finish(self.publish(entry("crosslife-pr-10", 5)))
         self.assertEqual([plugin["name"] for plugin in self.plugins()],
                          ["crosslife", "crosslife-updates", "crosslife-pr-10", "crosslife-pr-9"])
+        self.assertEqual([plugin["name"] for plugin in self.plugins("releases.json")],
+                         ["crosslife", "crosslife-updates"])
+        self.assertEqual([plugin["name"] for plugin in self.plugins("test-builds.json")],
+                         ["crosslife-pr-10", "crosslife-pr-9"])
         self.assertEqual(self.git("rev-list", "--count", "catalog", cwd=self.remote).strip(), "1")
 
     def test_an_older_build_changes_nothing(self):
