@@ -382,15 +382,23 @@ class Life(unittest.TestCase):
             self.run_app(self.pick(players) + self.CENTER + self.spot(players, 0, 10) + self.spot(players, 0, 1))
             self.assertEqual(self.saved()["life"], [41] + [40] * (players - 1))
 
-    def test_dividing_lines_stay_put_for_a_roll(self):
+    def test_dividing_lines_never_change(self):
         for players in (2, 3, 4):
             screens = []
-            for keys in (self.pick(players), self.pick(players) + self.CENTER):
+            views = [self.CENTER] + [self.hold(players, attacker) for attacker in range(players)]
+            for keys in [self.pick(players)] + [self.pick(players) + view for view in views]:
                 last = self.run_app(keys).stdout.split("refresh")[-2].splitlines()
                 # The lines, and the white square in the middle that interrupts them.
                 screens.append([line for line in last if re.match(r"fill \d+,\d+ (480x4|4x400) c4|fill 204,364 72x72 c1", line)])
-            self.assertEqual(screens[0], screens[1])
+            for screen in screens[1:]:
+                self.assertEqual(screens[0], screen)
             self.assertEqual(len(screens[0]), players)  # one across, one down for each split row, and the square
+
+    def test_crown_in_the_middle_leaves_commander_damage(self):
+        for players in (2, 3, 4):
+            for attacker in range(players):
+                self.run_app(self.pick(players) + self.hold(players, attacker) + self.CENTER + self.spot(players, attacker, 1))
+                self.assertEqual(self.saved(), self.game([40 + (i == attacker) for i in range(players)]))
 
     def test_rolls_differ(self):
         frames = set()
