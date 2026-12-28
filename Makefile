@@ -35,6 +35,7 @@ $(RUNNER):
 	$(MAKE) -C $(DEPS)/dessen RUST=no build/dessen
 
 test: all $(RUNNER)
+	python3 tests/test_catalog.py
 	python3 tests/test_life.py $(RUNNER) $(OUT)/app.bin
 
 clean:

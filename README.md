@@ -38,6 +38,11 @@ Custom catalogs appear only on that web page, not in Plugin Hub on the reader. T
 update without a computer, also install **Crosslife Updates** from the same catalog. Then open
 **Home → Plugins → Crosslife Updates** on the reader and choose Crosslife.
 
+### Test builds
+
+The catalog also lists **Crosslife DEV**: the newest build of all, from a pull request or `main`.
+It may be broken. It installs next to Crosslife and keeps its own saved game.
+
 ## Install by hand
 
 Download `app.bin` and `manifest.json` from the newest

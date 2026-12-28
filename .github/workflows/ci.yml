@@ -73,6 +73,7 @@ jobs:
   # It cannot be a release file too: the reader does not follow redirects for a catalog.
   # It also lists updates/, a plugin that opens this catalog on the reader itself. Those
   # files come from the tagged source; raise the version in its manifest when they change.
+  # Jobs of different runs may do this at once: see tools/publish_catalog.py.
   catalog:
     needs: prerelease
     runs-on: ubuntu-26.04
@@ -86,25 +87,70 @@ jobs:
           path: build/crosslife
       - name: Publish the catalog
         run: |
-          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" --slurpfile updates updates/manifest.json '{
-            name: "Crosslife",
-            schema_version: 1,
-            plugins: [{
-              name: "crosslife",
-              title, description, version,
-              repository: $repo,
-              base: "https://github.com/\($repo)/releases/download/\($tag)/",
-              files: ["app.bin", "manifest.json"]
-            }, ($updates[0] + {
-              name: "crosslife-updates",
-              repository: $repo,
-              base: "https://raw.githubusercontent.com/\($repo)/\($tag)/updates/",
-              files: ["device.json", "manifest.json"]
-            })]
-          }' build/crosslife/manifest.json > build/catalog.json
-          git switch --orphan catalog
-          mv build/catalog.json .
-          git add catalog.json
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "Catalog for $VERSION"
-          git push --force origin catalog
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "v$VERSION" --slurpfile updates updates/manifest.json '[{
+            name: "crosslife",
+            title, description, version,
+            repository: $repo,
+            base: "https://github.com/\($repo)/releases/download/\($tag)/",
+            files: ["app.bin", "manifest.json"]
+          }, ($updates[0] + {
+            name: "crosslife-updates",
+            repository: $repo,
+            base: "https://raw.githubusercontent.com/\($repo)/\($tag)/updates/",
+            files: ["device.json", "manifest.json"]
+          })]' build/crosslife/manifest.json > build/entries.json
+          python3 tools/publish_catalog.py build/entries.json
+
+  # Crosslife DEV: a second app in the catalog, always the newest build, from a pull request
+  # or main. Pull requests from forks are left out: their token cannot write, and nobody has
+  # looked at their code yet.
+  dev:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    needs: [test, lockfile]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: dev-0.2.${{ github.run_number }}
+      SOURCE: ${{ github.event.pull_request && format('PR {0}', github.event.pull_request.number) || 'main' }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: crosslife
+          path: build/dev
+      - name: Name it Crosslife DEV
+        run: |
+          jq --arg from "$SOURCE, commit ${COMMIT:0:7}" \
+            '.title = "Crosslife DEV" | .description = "Newest test build: \($from). BOOX Picco only."' \
+            build/dev/manifest.json > build/manifest.json
+          mv build/manifest.json build/dev/manifest.json
+      # Each build has its own release, so its files never change under a catalog that lists
+      # them. No --target: a tag on a commit that changes a workflow is refused.
+      - name: Publish the build
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" != false ]; then
+            gh release create "$TAG" build/dev/app.bin build/dev/manifest.json --prerelease \
+              --title "Crosslife DEV $VERSION" \
+              --notes "Test build of $SOURCE, commit $COMMIT. The tag does not point at that commit."
+          fi
+      - name: List it in the catalog
+        run: |
+          jq --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" '[{
+            name: "crosslife-dev",
+            title, description, version,
+            repository: $repo,
+            base: "https://github.com/\($repo)/releases/download/\($tag)/",
+            files: ["app.bin", "manifest.json"]
+          }]' build/dev/manifest.json > build/entries.json
+          python3 tools/publish_catalog.py build/entries.json
+      # The newest ten stay, for readers and browsers that still have an older catalog.
+      - name: Remove old test builds
+        run: |
+          gh release list --limit 200 --json tagName --jq '[.[].tagName | select(startswith("dev-"))]
+            | sort_by(split(".") | last | tonumber) | reverse | .[10:][]' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag || true; done
