@@ -61,7 +61,8 @@ Download `app.bin` and `manifest.json` from the newest
 - Press and hold a life total to add commander damage from that player to the others. It is
   counted for each commander and also taken off life. Tap the panel with the crown to go back.
 - A skull marks a player who is dead: 0 life or less, or 21 damage from one commander.
-- Tap the d20 in the middle to roll one for every player. Tap anywhere to put the rolls away.
+- Tap the d20 in the middle to roll one for every player. The highest roll gets a thick
+  frame, or several do if they tie. Tap anywhere to put the rolls away.
 - Swipe right from the left edge to go back, or up from the bottom edge to go home.
 - Every change to life or commander damage is saved to `life.json` beside the app. **Resume** picks the game up again.
 
