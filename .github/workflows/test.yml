@@ -1,0 +1,49 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the C toolchains
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-riscv64-unknown-elf libssl-dev zlib1g-dev
+      - run: make deps
+      - run: make test
+      - uses: actions/upload-artifact@v6
+        with:
+          name: life-counter
+          path: build/life-counter
+          if-no-files-found: error
+
+  # Every commit on main that passes becomes a pre-release, tagged build-<run number>.
+  prerelease:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: life-counter
+          path: life-counter
+      - run: zip -r life-counter.zip life-counter
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          gh release create "$TAG" life-counter.zip life-counter/app.bin life-counter/manifest.json \
+            --prerelease --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" \
+            --notes "Built from $GITHUB_SHA."
