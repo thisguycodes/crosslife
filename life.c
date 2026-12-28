@@ -6,6 +6,7 @@
 #define MIN_LIFE (-99)
 #define MAX_LIFE 999
 #define MAX_DAMAGE 999
+#define LETHAL_DAMAGE 21 // from one commander
 #define CENTER 36 // half the size of the high roll button in the middle of the screen
 #define DELTA_W 88
 #define ROWS 5 // setup rows: Resume, 2, 3 and 4 Players, Starting Life
@@ -319,6 +320,30 @@ static void outline(const panel_t *p, box_t b, int margin_x, int margin_y) {
   dsn_stroke(p->x + b.x, p->y + b.y, b.w, b.h, DSN_BLACK, 2, 10, DSN_CORNERS_ALL);
 }
 
+static int is_dead(int player) {
+  if (life[player] <= 0) return 1;
+  for (int from = 0; from < players; from++)
+    if (damage[from][player] >= LETHAL_DAMAGE) return 1;
+  return 0;
+}
+
+static void round_fill(const panel_t *p, int x, int y, int w, int h, int color, int radius) {
+  if (p->flipped) x = p->w - x - w, y = p->h - y - h;
+  dsn_fill_round(p->x + x, p->y + y, w, h, color, radius, DSN_CORNERS_ALL);
+}
+
+// The sign for a dead player, SKULL_H tall from y down.
+#define SKULL_H 92
+static void draw_skull(const panel_t *p, int cx, int y) {
+  round_fill(p, cx - 44, y, 88, 68, DSN_BLACK, 32);
+  round_fill(p, cx - 26, y + 54, 52, SKULL_H - 54, DSN_BLACK, 8);
+  round_fill(p, cx - 32, y + 26, 22, 24, DSN_WHITE, 10);
+  round_fill(p, cx + 10, y + 26, 22, 24, DSN_WHITE, 10);
+  round_fill(p, cx - 4, y + 50, 8, 12, DSN_WHITE, 3);
+  round_fill(p, cx - 12, y + 74, 4, SKULL_H - 74, DSN_WHITE, 0);
+  round_fill(p, cx + 8, y + 74, 4, SKULL_H - 74, DSN_WHITE, 0);
+}
+
 static void draw_number(const panel_t *p, int n, int cy, int w) {
   char buf[8];
   int len = (int)(put_num(buf, n) - buf);
@@ -360,7 +385,13 @@ static void draw_panel(int i) {
   // The number stays clear of the button in the middle of the screen and the controls.
   int top = CENTER + 4, bottom = controls_y(&p), w = (p.w - 32) * 2 / 7, tallest = (bottom - top) * 15 / 16;
   if (2 * w > tallest) w = tallest / 2;
-  draw_number(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], (top + bottom) / 2, w);
+  int number_y = (top + bottom) / 2;
+  if (is_dead(i)) {
+    draw_skull(&p, p.w / 2, top + 6);
+    w = 58;
+    number_y = top + 6 + SKULL_H + 16 + w;
+  }
+  draw_number(&p, showing == SHOW_DAMAGE ? damage[attacker][i] : life[i], number_y, w);
   draw_button(&p, 0, "-");
   draw_button(&p, 2, "+");
   if (showing == SHOW_DAMAGE) draw_crown(&p, p.w / 2, (bottom + p.h) / 2, 48);

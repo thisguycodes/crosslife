@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,6 @@ class Life(unittest.TestCase):
 
     def line_height(self):
         # The row's text box is two title lines tall: "... x,y wxh ..."
-        import re
         x, y, w, h = map(int, re.search(r"(\d+),(\d+) (\d+)x(\d+)", self.sample).groups())
         return h // 2
 
@@ -179,6 +179,53 @@ class Life(unittest.TestCase):
             self.run_app(self.pick(2) + opened + "b" + self.spot(2, 1, 1))
             self.assertEqual(self.saved(), self.game([40, 41]))
 
+    def skulls(self, keys):
+        """The panels showing a skull on the last screen, as (column, row) of the 2x2 halves."""
+        last = self.run_app(keys).stdout.split("refresh")[-2]
+        heads = [re.search(r"(\d+),(\d+) 88x68 ", line) for line in last.splitlines() if line.startswith("fill")]
+        return [(int(m[1]), int(m[2]) // (H // 2)) for m in heads if m]
+
+    def resume(self, life, damage=None):
+        self.file.write_text(json.dumps(self.game(life, damage)))
+        return self.pick("resume")
+
+    def test_dead_by_life(self):
+        for life, dead in ((1, 0), (0, 1), (-99, 1)):
+            self.assertEqual(len(self.skulls(self.resume([life, 40]))), dead, life)
+        # It comes and goes with the total, and the buttons keep working.
+        game = self.resume([1, 40])
+        self.assertEqual(len(self.skulls(game + self.spot(2, 0, -1))), 1)
+        self.assertEqual(len(self.skulls(self.resume([1, 40]) + self.spot(2, 0, -1) + self.spot(2, 0, 1))), 0)
+        self.assertEqual(self.saved()["life"], [1, 40])
+
+    def test_dead_by_commander_damage(self):
+        for from_a, from_b, dead in ((20, 0, 0), (20, 20, 0), (21, 0, 1), (0, 21, 1)):
+            damage = [[0, 0, from_a], [0, 0, from_b], [0, 0, 0]]
+            self.assertEqual(len(self.skulls(self.resume([40, 40, 100], damage))), dead, (from_a, from_b))
+        # Seen at once while adding damage, and gone when it is corrected.
+        hit = self.pick(2) + self.hold(2, 0) + self.spot(2, 1, 10) * 2
+        self.assertEqual(len(self.skulls(hit)), 0)
+        self.assertEqual(len(self.skulls(hit + self.spot(2, 1, 1))), 1)
+        self.assertEqual(len(self.skulls(hit + self.spot(2, 1, 1) + "b")), 1)
+        self.assertEqual(len(self.skulls(hit + self.spot(2, 1, 1) + self.spot(2, 1, -1) + "b")), 0)
+
+    def test_dead_controls(self):
+        game = self.resume([40, -99])
+        self.assertEqual(len(self.skulls(game + self.hold(2, 1) + self.spot(2, 0, 1) + "b")), 1)
+        self.assertEqual(self.saved(), self.game([39, -99], [[0, 0], [1, 0]]))
+
+    def test_skull_on_every_panel(self):
+        for players in (2, 3, 4):
+            for player in range(players):
+                with self.subTest(players=players, player=player):
+                    top = players // 2
+                    across, col = (top, player) if player < top else (players - top, player - top)
+                    width = W // across
+                    life = [40] * players
+                    life[player] = -99
+                    self.assertEqual(self.skulls(self.resume(life)),
+                                     [(col * width + width // 2 - 44, 0 if player < top else 1)])
+
     def test_high_roll(self):
         for players in (2, 3, 4):
             # Any tap puts the rolls away, without changing a total or the saved file.
@@ -258,6 +305,11 @@ class Life(unittest.TestCase):
                 keys += self.spot(players, other, 1) * other * 3
             self.run_app(keys, PICTURES / f"{name}-damage.png")
         self.run_app("", PICTURES / "setup.png")
+        dead = [[0, 21, 0, 0], [0] * 4, [0] * 4, [0] * 4]
+        self.run_app(self.resume([-3, 12, 40, 0], dead), PICTURES / "dead-4.png")
+        self.run_app(self.resume([-3, 12, 40, 0], dead) + self.hold(4, 0), PICTURES / "dead-4-damage.png")
+        self.run_app(self.resume([-99, 40, -99]), PICTURES / "dead-3.png")
+        self.run_app(self.resume([18, 0]), PICTURES / "dead-2.png")
 
 
 if __name__ == "__main__":
