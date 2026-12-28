@@ -290,6 +290,13 @@ static void draw_d20(const panel_t *p, int cx, int cy, int r, int width, int fac
   }
 }
 
+// The sign for going back to the life totals.
+static void draw_cross(const panel_t *p, int cx, int cy) {
+  int r = 20;
+  line(p, cx - r, cy - r, cx + r, cy + r, 6);
+  line(p, cx - r, cy + r, cx + r, cy - r, 6);
+}
+
 // A filled hexagon of the same shape as the d20.
 static void fill_hexagon(const panel_t *p, int cx, int cy, int r, int color) {
   int side = r * 7 / 8, half = r / 2;
@@ -408,9 +415,7 @@ static void draw_panel(int i) {
   if (showing == SHOW_DAMAGE && i == attacker) {
     // The attacker's own panel is the way out: a crown over a cross.
     draw_crown(&p, p.w / 2, p.h / 3, 128);
-    int cy = p.h * 3 / 4, r = 20;
-    line(&p, p.w / 2 - r, cy - r, p.w / 2 + r, cy + r, 6);
-    line(&p, p.w / 2 - r, cy + r, p.w / 2 + r, cy - r, 6);
+    draw_cross(&p, p.w / 2, p.h * 3 / 4);
     return;
   }
 
@@ -428,10 +433,11 @@ static void draw_game(void) {
   for (int i = 0; i < players; i++) draw_panel(i);
   int cx = screen_w / 2, cy = screen_h / 2;
   dsn_fill(0, cy - 2, screen_w, 4, DSN_BLACK);
-  if (showing == SHOW_LIFE) {
+  if (showing != SHOW_DAMAGE) { // the d20 rolls, and the cross in its place puts the rolls away
     const panel_t screen = {0, 0, screen_w, screen_h, 0};
     dsn_fill(cx - CENTER, cy - CENTER, 2 * CENTER, 2 * CENTER, DSN_WHITE);
-    draw_d20(&screen, cx, cy, CENTER - 2, 2, 1);
+    if (showing == SHOW_LIFE) draw_d20(&screen, cx, cy, CENTER - 2, 2, 1);
+    else draw_cross(&screen, cx, cy);
   }
   if (unsaved) {
     int lh = dsn_line_height(DSN_FONT_BODY), w = cx - CENTER - 8;

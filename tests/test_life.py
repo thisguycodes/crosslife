@@ -382,6 +382,16 @@ class Life(unittest.TestCase):
             self.run_app(self.pick(players) + self.CENTER + self.spot(players, 0, 10) + self.spot(players, 0, 1))
             self.assertEqual(self.saved()["life"], [41] + [40] * (players - 1))
 
+    def test_dividing_lines_stay_put_for_a_roll(self):
+        for players in (2, 3, 4):
+            screens = []
+            for keys in (self.pick(players), self.pick(players) + self.CENTER):
+                last = self.run_app(keys).stdout.split("refresh")[-2].splitlines()
+                # The lines, and the white square in the middle that interrupts them.
+                screens.append([line for line in last if re.match(r"fill \d+,\d+ (480x4|4x400) c4|fill 204,364 72x72 c1", line)])
+            self.assertEqual(screens[0], screens[1])
+            self.assertEqual(len(screens[0]), players)  # one across, one down for each split row, and the square
+
     def test_rolls_differ(self):
         frames = set()
         for seed in range(1, 9):
