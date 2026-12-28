@@ -7,7 +7,8 @@ Several jobs can do this at once, and finish in any order:
 - Only the entries concerned change; everything else in the catalog is kept.
 - The push names the commit that was read (--force-with-lease). If another job got there first,
   GitHub refuses it, and this one reads the catalog again and retries.
-- Versions carry the workflow's run number. A build older than the one listed changes nothing.
+- Versions only go up, with the commits on main or the workflow's run number. A build older than
+  the one listed changes nothing.
 - A test build can finish after its pull request was merged and list itself again. The next
   cleanup removes it.
 
@@ -49,8 +50,11 @@ def order(plugin):
 
 
 def pull_request(name):
-    """The pull request a test app (crosslife-pr-5) or test release (pr-5-0.2.14) belongs to."""
-    match = re.match(r"(?:crosslife-)?pr-(\d+)(?:-|$)", name)
+    """The pull request a test app (crosslife-pr-5) or test release (v0.2.16-pr5.18) belongs to.
+
+    Test releases were called pr-5-0.2.14 at first.
+    """
+    match = re.match(r"(?:crosslife-pr-|pr-|v[\d.]+-pr)(\d+)(?:[-.]|$)", name)
     return int(match[1]) if match else None
 
 
