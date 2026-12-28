@@ -9,9 +9,11 @@ unmodified [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) 
 The firmware must include dessen. CrossPoint 2.1.0 does not; the `develop` branch does
 (checked at commit `82bb8a3`).
 
-1. Copy the `life-counter` folder (`app.bin` and `manifest.json`) into `/plugins/` on the SD card.
-2. Turn on **Settings → Connectivity → Plugins**.
-3. Open **Home → Plugins → Life Counter**.
+1. Download `life-counter.zip` from the newest pre-release and unzip it.
+   Every commit on `main` that passes the tests makes one.
+2. Copy the `life-counter` folder (`app.bin` and `manifest.json`) into `/plugins/` on the SD card.
+3. Turn on **Settings → Connectivity → Plugins**.
+4. Open **Home → Plugins → Life Counter**.
 
 ## Use
 
