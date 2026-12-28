@@ -1,0 +1,33 @@
+# Life Counter
+
+A Magic: The Gathering life counter for 2 to 4 players, made for the BOOX Picco.
+It is a [dessen](https://github.com/Free-Ink/dessen) app: it runs from the SD card on
+unmodified [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) firmware.
+
+## Install
+
+The firmware must include dessen. CrossPoint 2.1.0 does not; the `develop` branch does
+(checked at commit `82bb8a3`).
+
+1. Copy the `life-counter` folder (`app.bin` and `manifest.json`) into `/plugins/` on the SD card.
+2. Turn on **Settings → Connectivity → Plugins**.
+3. Open **Home → Plugins → Life Counter**.
+
+## Use
+
+- Tap the left or right side of your panel for −1 or +1, or the buttons at your edge for −10 or +10.
+- Swipe right from the left edge to go back, or up from the bottom edge to go home.
+- Every change is saved to `life.json` beside the app. **Resume** picks the game up again.
+
+The device can still auto-sleep during a game. Raise the sleep timeout in Settings to avoid it.
+
+## Build
+
+Needs `gcc-riscv64-unknown-elf`, a C++ compiler, Python 3, `libssl-dev` and `zlib1g-dev`.
+
+    make deps   # dessen and the FreeInk SDK, at the commits CrossPoint uses
+    make        # build/life-counter/
+    make test
+
+dessen is pre-release. If a CrossPoint update stops the app from opening, set the two
+commits in the `Makefile` to the ones CrossPoint now uses and rebuild.
