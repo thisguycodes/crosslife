@@ -9,11 +9,21 @@ unmodified [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) 
 The firmware must include dessen. CrossPoint 2.1.0 does not; the `develop` branch does
 (checked at commit `82bb8a3`).
 
-1. Download `life-counter.zip` from the newest pre-release and unzip it.
-   Every commit on `main` that passes the tests makes one.
-2. Copy the `life-counter` folder (`app.bin` and `manifest.json`) into `/plugins/` on the SD card.
-3. Turn on **Settings → Connectivity → Plugins**.
-4. Open **Home → Plugins → Life Counter**.
+Turn on **Settings → Connectivity → Plugins** first. Afterwards the app is in **Home → Plugins**.
+
+### With Plugin Hub
+
+1. Start **File Transfer** on the reader, open its web page and go to Plugin Hub on the **Plugins** page.
+2. Under **Custom catalogs**, add `https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/catalog.json`.
+3. Browse that catalog and install Life Counter. New builds show up there as updates.
+
+Removing the app in Plugin Hub also deletes the saved game.
+
+### By hand
+
+Download `app.bin` and `manifest.json` from the newest
+[pre-release](https://github.com/thisguycodes/crosslife/releases) and put them in
+`/plugins/life-counter/` on the SD card. Every commit on `main` that passes the tests makes one.
 
 ## Use
 
