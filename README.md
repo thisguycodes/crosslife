@@ -1,19 +1,42 @@
-# Life Counter
+# Crosslife
 
-A Magic: The Gathering life counter for 2 to 4 players, made for the BOOX Picco.
+A Magic: The Gathering life counter for 2 to 4 players.
+
+**Supports the BOOX Picco only.** The layout and controls are made for its screen, and no
+other reader has been tried.
+
 It is a [dessen](https://github.com/Free-Ink/dessen) app: it runs from the SD card on
 unmodified [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader) firmware.
 
-## Install
+## Before you install
 
-The firmware must include dessen. CrossPoint 2.1.0 does not; the `develop` branch does
-(checked at commit `82bb8a3`).
+- The firmware must include dessen. CrossPoint 2.1.0 does not, so use a
+  [nightly build](https://crosspointreader.com/insider). It is the right one if
+  **Settings → Display → Home Launcher** exists.
+- Turn on **Settings → Connectivity → Plugins**.
 
-1. Download `life-counter.zip` from the newest pre-release and unzip it.
-   Every commit on `main` that passes the tests makes one.
-2. Copy the `life-counter` folder (`app.bin` and `manifest.json`) into `/plugins/` on the SD card.
-3. Turn on **Settings → Connectivity → Plugins**.
-4. Open **Home → Plugins → Life Counter**.
+## Add it to your Plugin Hub
+
+This repository has its own catalog, which you add once:
+
+    https://raw.githubusercontent.com/thisguycodes/crosslife/catalog/catalog.json
+
+1. If you do not have Plugin Hub yet, install it from **Home → Plugins** on the reader.
+2. On the reader, open **Home → File Transfer** and join your Wi-Fi network.
+3. On a phone or computer on the same network, open the address the reader shows.
+4. Go to the **Plugins** page and find **Plugin Hub**.
+5. Open **Custom catalogs**, paste the address above and add it.
+6. Choose **Browse** beside it, then **Install** on Crosslife.
+7. On the reader, open **Home → Plugins → Crosslife**.
+
+New versions show up in the same place with an **Update** button. Custom catalogs appear only on
+this web page, not in Plugin Hub on the reader. An update keeps your saved game; **Remove** deletes it.
+
+## Install by hand
+
+Download `app.bin` and `manifest.json` from the newest
+[pre-release](https://github.com/thisguycodes/crosslife/releases) and put them in
+`/plugins/crosslife/` on the SD card. Every commit on `main` that passes the tests makes one.
 
 ## Use
 
@@ -33,7 +56,7 @@ The device can still auto-sleep during a game. Raise the sleep timeout in Settin
 Needs `gcc-riscv64-unknown-elf`, a C++ compiler, Python 3, `libssl-dev` and `zlib1g-dev`.
 
     make deps   # dessen and the FreeInk SDK, at the commits CrossPoint uses
-    make        # build/life-counter/
+    make        # build/crosslife/
     make test
 
 dessen is pre-release. If a CrossPoint update stops the app from opening, set the two
